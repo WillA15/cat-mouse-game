@@ -40,8 +40,11 @@
     <div class="choices" id="catChoices"></div>
     <h2>Choose a level</h2>
     <div class="choices" id="levelChoices"></div>
+    <h2>View</h2>
+    <div class="choices" id="viewChoices"></div>
     <button class="btn" id="startBtn">Start</button>
-    <p class="hint">WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump</p>
+    <p class="hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump</p>
+    <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump</p>
     <p class="hint">Hop onto obstacles to cut across and reach mice faster.</p>
   </div>
 </div>
@@ -55,6 +58,8 @@
       <div class="choices" id="overCatChoices"></div>
       <h2>Change level</h2>
       <div class="choices" id="overLevelChoices"></div>
+      <h2>Change view</h2>
+      <div class="choices" id="overViewChoices"></div>
     </div>
     <button class="btn" id="againBtn">Play again</button><button class="btn secondary" id="menuBtn">Main menu</button>
     <p class="hint">Press Space to play again</p>
@@ -99,14 +104,20 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
+// two ways to play: the overhead view, or looking through the cat's eyes
+const VIEWS = { top: { name: 'Top-down' }, first: { name: "Cat's eyes (1st person)" } };
+let viewMode = 'top';
+let camMode = 'top';
 function fitCamera() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
   camera.aspect = w / h;
+  camera.fov = 50; camera.near = 0.1;
   const dist = 30 * Math.max(1, 1.3 / camera.aspect);
   camera.position.set(0, dist * 0.9, dist * 0.68);
   camera.lookAt(0, 0, 1.5);
   camera.updateProjectionMatrix();
+  camMode = 'top';
 }
 window.addEventListener('resize', fitCamera);
 fitCamera();
@@ -601,8 +612,11 @@ function spawnCat() {
   scene.add(cat.root);
   cat.root.position.set(0, 0, 0);
   cat.root.rotation.y = 0;
+  catHeading = 0;
   Object.assign(catState, { vx: 0, vz: 0, vy: 0, y: 0, onGround: true });
 }
+let catHeading = 0;          // which way the cat faces in first-person mode
+const TURN_SPEED = 2.8;      // radians per second when turning with A/D or arrows
 
 const mice = [];
 for (let i = 0; i < MOUSE_COUNT; i++) {
@@ -699,7 +713,7 @@ function buildChoices(containerIds, group, items, onPick, selected) {
       const b = document.createElement('button');
       b.className = 'choice ' + group + (key === selected ? ' selected' : '');
       b.dataset.key = key;
-      b.innerHTML = `<img src="${previews[key]}" alt="${item.name}"><div>${item.name}</div>`;
+      b.innerHTML = (previews[key] ? `<img src="${previews[key]}" alt="${item.name}">` : '') + `<div>${item.name}</div>`;
       b.addEventListener('click', () => {
         document.querySelectorAll('.choice.' + group).forEach(c => c.classList.toggle('selected', c.dataset.key === key));
         onPick(key);
@@ -713,6 +727,8 @@ buildChoices(['catChoices', 'overCatChoices'], 'pick-cat', CATS,
   k => { catDef = k; spawnCat(); }, catDef);
 buildChoices(['levelChoices', 'overLevelChoices'], 'pick-level', LEVELS,
   k => { levelKey = k; loadLevel(k); spawnCat(); mice.forEach(placeMouse); }, levelKey);
+buildChoices(['viewChoices', 'overViewChoices'], 'pick-view', VIEWS,
+  k => { viewMode = k; }, viewMode);
 document.getElementById('startBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
 document.getElementById('againBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
 document.getElementById('menuBtn').addEventListener('click', e => { e.target.blur(); showMenu(); });
@@ -760,9 +776,18 @@ function updateHud() {
 
 // ================= update =================
 function updateCat(dt) {
-  // read both axes so two keys at once give a diagonal
-  let ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-  let iz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+  let ix, iz;
+  if (viewMode === 'first') {
+    // first person: left/right turn the cat, up/down move along where it's looking
+    catHeading += ((keys.left ? 1 : 0) - (keys.right ? 1 : 0)) * TURN_SPEED * dt;
+    const f = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
+    ix = Math.sin(catHeading) * f;
+    iz = Math.cos(catHeading) * f;
+  } else {
+    // top-down: read both axes so two keys at once give a diagonal
+    ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    iz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+  }
   const len = Math.hypot(ix, iz);
   if (len > 0) {
     ix /= len; iz /= len;
@@ -789,7 +814,9 @@ function updateCat(dt) {
   else catState.onGround = catState.y - g < 0.01;
   p.y = catState.y;
 
-  if (sp > 0.5) {
+  if (viewMode === 'first') {
+    cat.root.rotation.y = catHeading;
+  } else if (sp > 0.5) {
     const target = Math.atan2(catState.vx, catState.vz);
     const diff = Math.atan2(Math.sin(target - cat.root.rotation.y), Math.cos(target - cat.root.rotation.y));
     cat.root.rotation.y += diff * Math.min(1, 12 * dt);
@@ -832,6 +859,27 @@ function updateMice(dt, catching) {
   }
 }
 
+// ================= camera =================
+// In first person the camera sits at the cat's eyes and looks where it faces,
+// tilted slightly down so mice on the ground stay in view.
+function updateCamera() {
+  const fp = viewMode === 'first' && (state === 'playing' || state === 'paused');
+  cat.root.visible = !fp;     // don't block the view with the cat's own body
+  if (fp) {
+    if (camMode !== 'first') {
+      camera.fov = 75; camera.near = 0.05; camera.updateProjectionMatrix();
+      camMode = 'first';
+    }
+    const h = cat.root.rotation.y, p = cat.root.position;
+    const fx = Math.sin(h), fz = Math.cos(h);
+    const eyeY = p.y + 1.3 + cat.body.position.y;
+    camera.position.set(p.x + fx * 0.45, eyeY, p.z + fz * 0.45);
+    camera.lookAt(p.x + fx * 8, eyeY - 1.6, p.z + fz * 8);
+  } else if (camMode !== 'top') {
+    fitCamera();
+  }
+}
+
 // ================= loop =================
 let last = performance.now(), clock = 0;
 function frame(now) {
@@ -853,6 +901,7 @@ function frame(now) {
     animateCat(cat, dt, 0, false);
   }
   // paused: timer, cat and mice all stay frozen
+  updateCamera();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
