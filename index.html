@@ -854,6 +854,7 @@ function updateMice(dt, catching) {
     if (catching && d < CATCH_DIST) {
       score++;
       updateHud();
+      if (viewMode === 'first') swipePaw();
       placeMouse(m);
     }
   }
@@ -880,6 +881,69 @@ function updateCamera() {
   }
 }
 
+// ================= first-person paw =================
+// When you catch a mouse in first person, the cat's paw swipes up into view.
+// It lives in its own small scene, drawn on top of the world so it never
+// clips into the ground or obstacles.
+const pawScene = new THREE.Scene();
+pawScene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const pawLight = new THREE.DirectionalLight(0xffffff, 0.7);
+pawLight.position.set(0.4, 1, 0.6);
+pawScene.add(pawLight);
+const pawRig = new THREE.Group();      // follows the camera
+pawScene.add(pawRig);
+const paw = new THREE.Group();         // the arm + paw, posed inside the rig
+pawRig.add(paw);
+const pawFur = new THREE.MeshLambertMaterial({ color: 0xf08a24 });
+const pawPad = new THREE.MeshLambertMaterial({ color: 0xe88a9a });
+const pawClaw = new THREE.MeshLambertMaterial({ color: 0xf6f2ea });
+{
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 0.8, 12), pawFur);
+  arm.rotation.x = Math.PI / 2; arm.position.z = 0.4;     // reaches back toward the bottom of the screen
+  paw.add(arm);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), pawFur);
+  ball.scale.set(1.05, 0.7, 1.1);
+  paw.add(ball);
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.065;
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), pawFur);
+    toe.position.set(x, 0.01, -0.12 + Math.abs(i - 1.5) * 0.025);
+    paw.add(toe);
+    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.06, 6), pawClaw);
+    claw.rotation.x = -Math.PI / 2;
+    claw.position.set(x, -0.005, toe.position.z - 0.06);
+    paw.add(claw);
+    const bean = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), pawPad);
+    bean.position.set(x, -0.03, toe.position.z + 0.005);
+    paw.add(bean);
+  }
+  paw.visible = false;
+}
+let pawT = -1;                          // < 0 means no swipe in progress
+const PAW_TIME = 0.55;
+function swipePaw() {
+  pawFur.color.setHex(CATS[catDef].fur);
+  pawT = 0;
+}
+function updatePaw(dt) {
+  const fp = viewMode === 'first' && (state === 'playing' || state === 'paused');
+  if (!fp) { pawT = -1; paw.visible = false; return; }
+  if (pawT < 0) { paw.visible = false; return; }
+  if (state === 'playing') pawT += dt;
+  const k = pawT / PAW_TIME;
+  if (k >= 1) { pawT = -1; paw.visible = false; return; }
+  // quick pop up, a short press down onto the catch, then slide back out of view
+  const up = k < 0.25 ? Math.sin((k / 0.25) * Math.PI / 2)
+           : k < 0.6  ? 1
+           : 1 - (k - 0.6) / 0.4;
+  const press = k > 0.2 && k < 0.6 ? Math.sin(((k - 0.2) / 0.4) * Math.PI) : 0;
+  paw.visible = true;
+  paw.position.set(0.12, -0.75 + up * 0.48 - press * 0.05, -0.75 - press * 0.08);
+  paw.rotation.set(0.45 + press * 0.35, -0.15, 0.1);
+  pawRig.position.copy(camera.position);
+  pawRig.quaternion.copy(camera.quaternion);
+}
+
 // ================= loop =================
 let last = performance.now(), clock = 0;
 function frame(now) {
@@ -902,7 +966,14 @@ function frame(now) {
   }
   // paused: timer, cat and mice all stay frozen
   updateCamera();
+  updatePaw(dt);
   renderer.render(scene, camera);
+  if (paw.visible) {
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(pawScene, camera);
+    renderer.autoClear = true;
+  }
   requestAnimationFrame(frame);
 }
 
