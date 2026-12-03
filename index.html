@@ -635,6 +635,7 @@ function placeMouse(m) {
   m.mesh.position.set(x, 0, z);
   m.dir = rand(0, Math.PI * 2);
   m.turnTimer = 0;
+  setMouseKind(m);
 }
 
 // ================= input =================
@@ -834,7 +835,7 @@ function updateMice(dt, catching) {
     if (catching && d < 5) {             // flee from the cat
       const away = Math.atan2(dx, dz);
       m.dir += Math.atan2(Math.sin(away - m.dir), Math.cos(away - m.dir)) * Math.min(1, 6 * dt);
-      speed = 6;
+      speed = 6 * (m.fleeMul || 1);
     } else {                             // wander
       m.turnTimer -= dt;
       if (m.turnTimer <= 0) { m.dir += rand(-1.25, 1.25); m.turnTimer = rand(0.6, 1.8); }
@@ -852,7 +853,8 @@ function updateMice(dt, catching) {
 
     // caught when the cat touches it
     if (catching && d < CATCH_DIST) {
-      score++;
+      const pts = m.points || 1;
+      score += pts; timeLeft += m.bonusTime || 0;
       updateHud();
       if (viewMode === 'first') swipePaw();
       placeMouse(m);
@@ -942,6 +944,34 @@ function updatePaw(dt) {
   paw.rotation.set(0.45 + press * 0.35, -0.15, 0.1);
   pawRig.position.copy(camera.position);
   pawRig.quaternion.copy(camera.quaternion);
+}
+
+// ===== mouse kinds =====
+// Each time a mouse is placed it becomes normal, golden (faster, 3 points)
+// or cheese (carries a wedge, 1 point + 5 seconds). The body material is
+// recoloured and the cheese mesh shown/hidden, so the mouse is never rebuilt.
+const MOUSE_KINDS = {
+  normal: { color: 0x9a9a9a, fleeMul: 1,   points: 1, bonusTime: 0, cheese: false },
+  golden: { color: 0xffc928, fleeMul: 1.4, points: 3, bonusTime: 0, cheese: false },
+  cheese: { color: 0x9a9a9a, fleeMul: 1,   points: 1, bonusTime: 5, cheese: true  },
+};
+function setMouseKind(m) {
+  const r = Math.random();
+  const kind = r < 0.15 ? 'golden' : r < 0.30 ? 'cheese' : 'normal';
+  const k = MOUSE_KINDS[kind];
+  m.kind = kind; m.points = k.points; m.bonusTime = k.bonusTime; m.fleeMul = k.fleeMul;
+  const body = m.mesh.children[0];
+  body.material.color.setHex(k.color);
+  if (body.material.emissive) body.material.emissive.setHex(kind === 'golden' ? 0x5a3a00 : 0x000000);
+  if (!m.cheeseMesh) {
+    // a small wedge: a 3-sided cylinder lying on the mouse's back
+    const wedge = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 3), mat(0xffd84a));
+    wedge.position.set(0, 0.6, -0.05);
+    wedge.castShadow = true;
+    m.mesh.add(wedge);
+    m.cheeseMesh = wedge;
+  }
+  m.cheeseMesh.visible = k.cheese;
 }
 
 // ================= loop =================
