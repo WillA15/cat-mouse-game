@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Cat Chase</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2b1f; font-family: system-ui, sans-serif; }
@@ -943,6 +943,96 @@ function updatePaw(dt) {
   pawRig.position.copy(camera.position);
   pawRig.quaternion.copy(camera.quaternion);
 }
+
+// ===== touch controls =====
+// phones/tablets: virtual joystick (bottom-left), Jump (bottom-right), pause (top-center).
+// Only shown on touch devices while playing; drives the same `keys` object as the keyboard.
+(function setupTouchControls() {
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  if (!isTouch) return;
+  const css = document.createElement('style');
+  css.textContent = `
+    #touchUI { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    #touchUI > div { position: absolute; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    #tStick { left: max(20px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom)); width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.15); border: 2px solid rgba(255,255,255,.35); }
+    #tKnob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.55); pointer-events: none; }
+    #tJump { right: max(24px, env(safe-area-inset-right)); bottom: max(36px, env(safe-area-inset-bottom)); width: 92px; height: 92px; border-radius: 50%; background: rgba(255,179,64,.75); color: #222; font: 700 20px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
+    #tJump.down { background: rgba(255,210,122,.95); }
+    #tPause { top: 10px; left: 50%; width: 44px; height: 44px; margin-left: -22px; border-radius: 50%; background: rgba(20,24,32,.6); color: #fff; font: 700 18px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
+    canvas { touch-action: none; }
+    @media (max-width: 420px) {
+      .panel { padding: 18px 14px; }
+      .panel h1 { font-size: 34px; }
+      .choices { gap: 6px; }
+      .choice img, .compact .choice img { width: 76px; height: 51px; }
+      .choice { font-size: 13px; padding: 6px; }
+    }`;
+  document.head.appendChild(css);
+  const ui = document.createElement('div');
+  ui.id = 'touchUI'; ui.className = 'hidden';
+  ui.innerHTML = '<div id="tStick"><div id="tKnob"></div></div><div id="tJump">Jump</div><div id="tPause">&#10074;&#10074;</div>';
+  document.body.appendChild(ui);
+  const stick = ui.querySelector('#tStick'), knob = ui.querySelector('#tKnob');
+  const jumpBtn = ui.querySelector('#tJump'), pauseBtn = ui.querySelector('#tPause');
+
+  // 8 directions, starting at "right" and going clockwise (screen y points down)
+  const DIRS = [['right'], ['right', 'down'], ['down'], ['down', 'left'], ['left'], ['left', 'up'], ['up'], ['up', 'right']];
+  let stickId = null;
+  function releaseKeys() { keys.up = keys.down = keys.left = keys.right = false; }
+  function resetStick() { stickId = null; knob.style.transform = ''; releaseKeys(); }
+  function moveStick(e) {
+    const r = stick.getBoundingClientRect(), R = r.width / 2;
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+    const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    releaseKeys();
+    if (d < R * 0.3) return;                 // dead zone
+    const sector = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+    for (const k of DIRS[sector]) keys[k] = true;
+  }
+  stick.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (stickId !== null || state !== 'playing') return;
+    stickId = e.pointerId;
+    try { stick.setPointerCapture(e.pointerId); } catch (err) {}
+    moveStick(e);
+  });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) { e.preventDefault(); moveStick(e); } });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    stick.addEventListener(t, e => { if (e.pointerId === stickId) resetStick(); });
+
+  // same jump as Space in the keydown handler
+  jumpBtn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    jumpBtn.classList.add('down');
+    if (state === 'playing' && catState.onGround) { catState.vy = JUMP_SPEED; catState.onGround = false; }
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave'])
+    jumpBtn.addEventListener(t, () => jumpBtn.classList.remove('down'));
+
+  // same as Escape
+  pauseBtn.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'playing') pauseGame(); });
+
+  // no scrolling / pinch-zoom / long-press menu while playing
+  const block = e => { if (state === 'playing') e.preventDefault(); };
+  document.addEventListener('touchmove', block, { passive: false });
+  document.addEventListener('gesturestart', block);
+  ui.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('blur', resetStick);
+
+  // show only while playing; let go of everything when play stops
+  let shown = false;
+  (function watch() {
+    const want = state === 'playing';
+    if (want !== shown) {
+      shown = want;
+      ui.classList.toggle('hidden', !want);
+      if (!want) { resetStick(); jumpBtn.classList.remove('down'); }
+    }
+    requestAnimationFrame(watch);
+  })();
+})();
 
 // ================= loop =================
 let last = performance.now(), clock = 0;
