@@ -36,33 +36,51 @@
 <div id="menu" class="screen">
   <div class="panel">
     <h1>Cat Chase</h1>
-    <p>Catch as many mice as you can in 60 seconds.</p>
+    <p id="menuSub">Catch as many mice as you can in 60 seconds.</p>
+    <h2>Mode</h2>
+    <div class="choices" id="modeChoices"></div>
     <h2>Choose your cat</h2>
     <div class="choices" id="catChoices"></div>
-    <h2>Choose a level</h2>
-    <div class="choices" id="levelChoices"></div>
-    <h2>View</h2>
-    <div class="choices" id="viewChoices"></div>
+    <div id="classicOpts">
+      <h2>Choose a level</h2>
+      <div class="choices" id="levelChoices"></div>
+      <h2>View</h2>
+      <div class="choices" id="viewChoices"></div>
+    </div>
+    <div id="hsOpts" class="hidden">
+      <h2>Choose a map</h2>
+      <div class="choices" id="hsMapChoices"></div>
+      <p class="hint">Hide &amp; Seek is played through the cat's eyes only.</p>
+    </div>
     <button class="btn" id="startBtn">Start</button>
     <p class="hint" id="menuBest"></p>
-    <p class="hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump &middot; Shift to pounce</p>
-    <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump</p>
-    <p class="hint">Hop onto obstacles to cut across and reach mice faster.</p>
+    <p class="hint classic-hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump &middot; Shift to pounce</p>
+    <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump &middot; Shift to pounce</p>
+    <p class="hint classic-hint">Hop onto obstacles to cut across and reach mice faster.</p>
+    <p class="hint hs-hint hidden">Mice hide under and behind furniture on both floors. Get close and they'll run. Take the stairs to search upstairs.</p>
   </div>
 </div>
 
 <div id="over" class="screen hidden">
   <div class="panel">
-    <h1>Time's up!</h1>
+    <h1 id="overTitle">Time's up!</h1>
     <p id="overMsg"></p>
     <p id="overBest" class="best"></p>
     <div class="compact">
+      <h2>Change mode</h2>
+      <div class="choices" id="overModeChoices"></div>
       <h2>Change cat</h2>
       <div class="choices" id="overCatChoices"></div>
-      <h2>Change level</h2>
-      <div class="choices" id="overLevelChoices"></div>
-      <h2>Change view</h2>
-      <div class="choices" id="overViewChoices"></div>
+      <div id="overClassicOpts">
+        <h2>Change level</h2>
+        <div class="choices" id="overLevelChoices"></div>
+        <h2>Change view</h2>
+        <div class="choices" id="overViewChoices"></div>
+      </div>
+      <div id="overHsOpts" class="hidden">
+        <h2>Change map</h2>
+        <div class="choices" id="overHsMapChoices"></div>
+      </div>
     </div>
     <button class="btn" id="againBtn">Play again</button><button class="btn secondary" id="menuBtn">Main menu</button>
     <p class="hint">Press Space to play again</p>
@@ -87,6 +105,9 @@ const CAT_MAX_SPEED = 9, CAT_ACCEL = 32, CAT_FRICTION = 8;
 const JUMP_SPEED = 9.5, GRAVITY = 25;   // jump peak ~1.8 units: clears every obstacle
 const CAT_RADIUS = 0.5, MOUSE_RADIUS = 0.35;
 const CATCH_DIST = 1.3;
+// multi-floor collision: how tall the cat is (for ceilings and upper floors),
+// and how high a ledge it can walk up without jumping (stairs)
+const CAT_HEIGHT = 1.45, STEP_UP = 0.4;
 
 const CATS = {
   ginger:  { name: 'Ginger',  fur: 0xf08a24, accent: 0xb85a12, eye: 0x3a9a3a, nose: 0xe86a7a },
@@ -113,6 +134,8 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
 // two ways to play: the overhead view, or looking through the cat's eyes
 const VIEWS = { top: { name: 'Top-down' }, first: { name: "Cat's eyes (1st person)" } };
 let viewMode = 'top';
+// game mode: 'classic' or 'hide' (hide & seek); chosenView is the classic view picker's choice
+let gameMode = 'classic', hsMap = 'house', chosenView = viewMode;
 let camMode = 'top';
 function fitCamera() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -248,6 +271,8 @@ function makeMouse() {
 let levelGroup = null;
 let obstacles = [];
 let animated = [];   // things in the backdrop that move (waves, etc.)
+let levelRoof = null;    // indoor maps: a ceiling shown only in first person
+let currentLevel = null; // key of the level that is loaded right now
 
 function addObstacle(o, mesh) {
   obstacles.push(o);
@@ -580,11 +605,201 @@ function loadLevel(key) {
     levelGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   }
   levelGroup = new THREE.Group();
-  obstacles = []; animated = [];
+  obstacles = []; animated = []; levelRoof = null; currentLevel = key;
   scene.add(levelGroup);
   resetLevelLights();
   LEVEL_BUILDERS[key]();
 }
+
+// ================= hide & seek maps =================
+// Indoor maps with more than one floor. Floors, walls, table tops and the roof
+// are all obstacles; floating ones set o.y0 (their bottom).
+const HOUSE_FLOOR = 3.6;               // height of the upstairs floor
+const HS_MAPS = { house: { name: 'House' } };
+// where mice can hide: [x, z, floor height]
+const HS_SPOTS = {
+  house: [
+    // downstairs
+    [-5, -6, 0], [-6, -1.95, 0], [-11.3, -6, 0], [6.4, -4.5, 0], [11.3, -1.4, 0],
+    [-6.5, 5, 0], [-0.7, 8.6, 0], [-11.3, 7.9, 0], [11.4, 3.6, 0], [4, 0.8, 0],
+    // upstairs
+    [-8.4, -7, HOUSE_FLOOR], [-11.3, -2.2, HOUSE_FLOOR], [8, -7.5, HOUSE_FLOOR], [0.7, -2.2, HOUSE_FLOOR],
+    [11.35, -2.0, HOUSE_FLOOR], [-9.4, 8, HOUSE_FLOOR], [-4.6, 2.1, HOUSE_FLOOR], [0, 1.9, HOUSE_FLOOR],
+    [11.35, 2.0, HOUSE_FLOOR], [-3.3, 8.1, HOUSE_FLOOR],
+  ],
+};
+const HS_SPAWN = { house: { x: 8, z: 4, heading: -Math.PI / 2 } };   // front hall, facing into the house
+
+// a solid box from (x0,y0,z0) to (x1,y1,z1); returns the mesh
+function solid(x0, x1, z0, z1, y0, y1, color, opts = {}) {
+  const m = box(x1 - x0, y1 - y0, z1 - z0, color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  m.castShadow = !!opts.shadow;
+  const o = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h: y1 };
+  if (y0 > 0) o.y0 = y0;
+  if (y1 - y0 >= 2) o.tall = true;        // walls, fridges, shelves: block line of sight
+  addObstacle(o, m);
+  return m;
+}
+// a wall along x (at fixed z) or along z (at fixed x), with doorway gaps
+function wallRun(alongX, at, a0, a1, y0, y1, color, doors = [], t = 0.2, doorH = 3.1) {
+  let cur = a0;
+  const seg = (s0, s1, lo, hi) => {
+    if (s1 - s0 < 0.01) return;
+    if (alongX) solid(s0, s1, at - t / 2, at + t / 2, lo, hi, color);
+    else solid(at - t / 2, at + t / 2, s0, s1, lo, hi, color);
+  };
+  for (const [d0, d1] of doors) {
+    seg(cur, d0, y0, y1);
+    seg(d0, d1, y0 + doorH, y1);           // lintel over the doorway
+    cur = d1;
+  }
+  seg(cur, a1, y0, y1);
+}
+function furniture(x, z, w, d, y0, y1, color, floorY, shadow) {
+  return solid(x - w / 2, x + w / 2, z - d / 2, z + d / 2, floorY + y0, floorY + y1, color, { shadow });
+}
+// decoration only (no collision)
+function deco(mesh, shadow = false) { mesh.castShadow = shadow; levelGroup.add(mesh); return mesh; }
+
+LEVEL_BUILDERS.house = function buildHouse() {
+  const F = HOUSE_FLOOR, SLAB = F - 0.2, TOP = 7.3;
+  scene.background = new THREE.Color(0x9fd3f0);
+  scene.fog = new THREE.Fog(0x9fd3f0, 60, 140);
+  hemi.color.set(0xffffff); hemi.groundColor.set(0xb8a890);
+  hemi.intensity *= 0.8; sun.intensity *= 0.75;      // indoors: softer light (restored on the next level load)
+  // yard outside and the ground-floor wood floor
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), mat(0x6fae55));
+  yard.rotation.x = -Math.PI / 2; yard.position.y = -0.02; yard.receiveShadow = true;
+  levelGroup.add(yard);
+  const woodTex = makeCanvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#b5885a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? '#a97c50' : '#bf9362';
+      g.fillRect(0, i * 32, w, 30);
+      g.fillStyle = 'rgba(60,35,15,.35)'; g.fillRect(((i * 97) % 200) + 20, i * 32, 2, 30);
+    }
+  });
+  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(6, 5);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 20), new THREE.MeshLambertMaterial({ map: woodTex }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  levelGroup.add(floor);
+
+  const OUT = 0xefe3cf, IN1 = 0xf3ead8, IN2 = 0xe2ecf2;
+  // ---- outer walls, both floors (front door on the east side is painted on) ----
+  for (const [lo, hi] of [[0, SLAB], [F, TOP]]) {
+    wallRun(true, -10, -12.15, 12.15, lo, hi, OUT, [], 0.3);
+    wallRun(true, 10, -12.15, 12.15, lo, hi, OUT, [], 0.3);
+    wallRun(false, -12, -10, 10, lo, hi, OUT, [], 0.3);
+    wallRun(false, 12, -10, 10, lo, hi, OUT, [], 0.3);
+  }
+  // windows (painted on both faces)
+  const win = (x, z, y, alongX) => {
+    for (const s of [-1, 1]) {
+      const off = s * 0.17;
+      deco(box(alongX ? 2.2 : 0.04, 1.4, alongX ? 0.04 : 2.2, 0xa8dcf5,
+               alongX ? x : x + off, y, alongX ? z + off : z));
+    }
+  };
+  for (const y of [1.9, F + 1.9]) {
+    win(-6, -10, y, true); win(7, -10, y, true); win(-6, 10, y, true);
+    win(-12, -5, y, false); win(-12, 5, y, false); win(12, -5, y, false);
+  }
+  deco(box(0.06, 2.6, 1.6, 0x7a4a2a, 12.18, 1.3, 6.2));     // front door (outside)
+  deco(box(0.06, 2.6, 1.6, 0x7a4a2a, 11.82, 1.3, 6.2));     // front door (inside)
+
+  // ---- downstairs rooms ----
+  wallRun(true, 0, -11.85, 11.85, 0, SLAB, IN1, [[-7, -5], [5, 7]]);   // living | dining, kitchen | hall
+  wallRun(false, 2, -9.85, -0.1, 0, SLAB, IN1, [[-6, -4]]);            // living | kitchen
+  wallRun(false, 0, 0.1, 9.85, 0, SLAB, IN1, [[3, 5]]);                // dining | hall
+  solid(2.6, 11.85, 7.5, 7.7, 0, SLAB, 0xd9cdb6);                     // wall beside the stairs
+
+  // stairs: 12 steps up along +x to the landing
+  for (let i = 0; i < 12; i++) {
+    const x0 = 2.6 + i * 0.6;
+    const st = solid(x0, x0 + 0.6, 7.7, 9.85, 0, 0.3 * (i + 1), i % 2 ? 0x9a6a40 : 0xa8774a);
+    st.receiveShadow = true;
+  }
+
+  // upstairs floor (with a hole over the stairs) and the roof
+  const CARPET = 0xc8b9a8;
+  solid(-11.85, 11.85, -9.85, 7.6, SLAB, F, CARPET);
+  solid(-11.85, 2.6, 7.6, 9.85, SLAB, F, CARPET);
+  solid(9.8, 11.85, 7.6, 9.85, SLAB, F, CARPET);
+  levelRoof = solid(-12.15, 12.15, -10.15, 10.15, TOP, TOP + 0.2, 0xf4efe6);
+  levelRoof.visible = false;
+  levelRoof.material.emissive.setHex(0x6a6458);            // the ceiling gets no direct light; keep it from looking black     // only drawn in first person, so the top-down menu view can see inside
+
+  // living room (x -12..2, z -10..0)
+  furniture(-5, -3, 4, 1.1, 0, 0.9, 0x5a7ab0, 0, true);                 // couch
+  deco(box(4, 0.7, 0.3, 0x4d6a9c, -5, 1.2, -2.6), true);                // couch back
+  furniture(-5, -6, 2.2, 1.2, 0.6, 0.7, 0x8a5a34, 0, true);             // coffee table (mice fit under)
+  for (const [lx, lz] of [[-5.9, -6.4], [-4.1, -6.4], [-5.9, -5.6], [-4.1, -5.6]]) deco(box(0.1, 0.6, 0.1, 0x6a4424, lx, 0.3, lz));
+  furniture(-5, -9.3, 3.5, 0.8, 0, 0.8, 0x4a3a2e, 0, true);             // TV stand
+  deco(box(2.6, 1.5, 0.12, 0x1a1a1f, -5, 1.6, -9.4), true);             // TV
+  furniture(-10, -6, 1.4, 1.4, 0, 0.9, 0xb05a4a, 0, true);              // armchair
+  furniture(-10.8, -1, 0.9, 0.9, 0, 0.8, 0xa0603a, 0, true);            // plant pot
+  deco(sphere(0.8, 0x3f8f3a, -10.8, 1.7, -1), true);
+  furniture(1.4, -8.5, 0.7, 2.4, 0, 2.4, 0x7a5232, 0, true);            // bookshelf
+  // kitchen (x 2..12, z -10..0)
+  furniture(7, -9.2, 9.6, 1.2, 0, 1.0, 0xe8e4dc, 0, true);              // counters
+  deco(box(9.6, 0.08, 1.25, 0x5a5f66, 7, 1.04, -9.2));
+  furniture(11.2, -6.5, 1.2, 1.2, 0, 2.3, 0xf2f4f6, 0, true);           // fridge
+  furniture(7, -4.5, 2.6, 1.6, 0.75, 0.85, 0xc89a64, 0, true);          // kitchen table
+  for (const [lx, lz] of [[5.9, -5.1], [8.1, -5.1], [5.9, -3.9], [8.1, -3.9]]) deco(box(0.1, 0.75, 0.1, 0x8a6a44, lx, 0.375, lz));
+  for (const [cx, cz] of [[7, -5.8], [7, -3.2], [5.2, -4.5], [8.8, -4.5]]) furniture(cx, cz, 0.6, 0.6, 0, 0.5, 0xb0803c, 0, true);
+  furniture(11.2, -2.5, 0.7, 0.7, 0, 0.9, 0x6a7a6a, 0, true);           // trash can
+  // dining room (x -12..0, z 0..10)
+  furniture(-6, 5, 3.4, 1.8, 0.75, 0.85, 0x7a4a2a, 0, true);            // dining table
+  for (const [lx, lz] of [[-7.5, 4.3], [-4.5, 4.3], [-7.5, 5.7], [-4.5, 5.7]]) deco(box(0.12, 0.75, 0.12, 0x5a3418, lx, 0.375, lz));
+  for (const [cx, cz] of [[-7, 3.5], [-5, 3.5], [-7, 6.5], [-5, 6.5], [-8.3, 5], [-3.7, 5]]) furniture(cx, cz, 0.6, 0.6, 0, 0.5, 0x9a6a3a, 0, true);
+  furniture(-11.2, 5, 1.0, 3, 0, 1.0, 0x6a4a3a, 0, true);               // sideboard
+  furniture(-2, 8.6, 1.4, 1.2, 0, 0.8, 0xc8a070, 0, true);              // cardboard boxes
+  furniture(-11, 9, 0.9, 0.9, 0, 0.8, 0xa0603a, 0, true);               // plant
+  deco(sphere(0.8, 0x4fa44a, -11, 1.7, 9), true);
+  // front hall (x 0..12, z 0..10)
+  furniture(11.3, 2, 0.9, 2.0, 0, 0.6, 0x5a4a3a, 0, true);              // shoe rack
+  furniture(1, 1, 0.6, 0.6, 0, 2.0, 0x4a3a2a, 0, true);                 // coat stand
+  furniture(4, 2, 1.0, 1.0, 0, 0.8, 0xd8d0b8, 0, true);                 // laundry basket
+  deco(box(4, 0.02, 2.4, 0xb04a4a, 7, 0.01, 4));                        // rug
+
+  // ---- upstairs rooms ----
+  wallRun(true, 0, -11.85, 11.85, F, TOP, IN2, [[-3, -1], [5, 7]]);    // bedrooms | landing
+  wallRun(false, 0, -9.85, -0.1, F, TOP, IN2);                         // bedroom | bedroom
+  wallRun(false, -4, 0.1, 9.85, F, TOP, IN2, [[3, 5]]);                // bathroom | landing
+  solid(2.6, 9.8, 7.55, 7.65, F, F + 1.0, 0x6a4a2a);                   // railing around the stairwell
+  solid(2.55, 2.65, 7.6, 9.85, F, F + 1.0, 0x6a4a2a);
+  // bedroom 1 (x -12..0, z -10..0)
+  furniture(-8, -7, 2.4, 3.4, 0.6, 1.0, 0x6a8ad0, F);                   // bed (mice fit under)
+  for (const [lx, lz] of [[-9.1, -8.6], [-6.9, -8.6], [-9.1, -5.4], [-6.9, -5.4]]) deco(box(0.15, 0.6, 0.15, 0x5a3a22, lx, F + 0.3, lz));
+  deco(box(2.4, 1.2, 0.2, 0x5a3a22, -8, F + 1.0, -8.8));                // headboard
+  furniture(-1, -8.5, 0.9, 2, 0, 1.1, 0x8a6a4a, F);                     // dresser
+  furniture(-11, -1.2, 1.2, 0.9, 0, 0.7, 0xd86a4a, F);                  // toy box
+  // bedroom 2 (x 0..12, z -10..0)
+  furniture(8, -7.5, 2.2, 3.2, 0.6, 1.0, 0xd07a9a, F);                  // bed
+  for (const [lx, lz] of [[7, -9], [9, -9], [7, -6], [9, -6]]) deco(box(0.15, 0.6, 0.15, 0x5a3a22, lx, F + 0.3, lz));
+  deco(box(2.2, 1.2, 0.2, 0x5a3a22, 8, F + 1.0, -9.15));
+  furniture(0.9, -2, 1.4, 2, 0.75, 0.85, 0xb08a5a, F);                  // desk (mice fit under)
+  for (const [lx, lz] of [[0.3, -2.9], [1.5, -2.9], [0.3, -1.1], [1.5, -1.1]]) deco(box(0.1, 0.75, 0.1, 0x7a5a3a, lx, F + 0.375, lz));
+  furniture(2.1, -2, 0.6, 0.6, 0, 0.5, 0x3a4a6a, F);                    // desk chair
+  furniture(11.2, -1, 0.8, 0.8, 0, 0.9, 0xd8d0b8, F);                   // laundry hamper
+  // bathroom (x -12..-4, z 0..10)
+  furniture(-10.85, 6.5, 2, 4, 0, 0.8, 0xf6f6f6, F);                    // bathtub
+  furniture(-6, 9.3, 1.6, 0.9, 0, 1.0, 0xe8e0d0, F);                    // sink cabinet
+  furniture(-4.8, 1.2, 0.8, 0.8, 0, 0.9, 0xa8c8d8, F);                  // hamper
+  // landing (x -4..12, z 0..10)
+  furniture(-1, 9.4, 2.4, 0.7, 0, 2.2, 0x7a5232, F);                    // bookshelf
+  furniture(0, 3, 2.6, 1, 0, 0.8, 0x6a9a7a, F);                         // bench
+  furniture(11.2, 1, 0.9, 0.9, 0, 0.8, 0xa0603a, F);                    // plant
+  deco(sphere(0.8, 0x3f8f3a, 11.2, F + 1.7, 1));
+  furniture(-3, 7, 1.2, 1.2, 0, 0.9, 0xc8a070, F);                      // boxes
+
+  // warm ceiling lights on each floor (no shadows, so they're cheap)
+  for (const [x, y, z] of [[-5, 3.0, -5], [7, 3.0, -5], [-6, 3.0, 5], [6, 3.0, 4],
+                           [-6, F + 3.2, -5], [6, F + 3.2, -5], [-8, F + 3.2, 5], [4, F + 3.2, 4]]) {
+    const l = new THREE.PointLight(0xffe2b0, 0.25, 10);
+    l.position.set(x, y, z); levelGroup.add(l);
+  }
+};
 
 // ================= collision helpers =================
 // does a circle at (x,z) with radius r overlap obstacle o (top-down)?
@@ -593,16 +808,27 @@ function overlaps(o, x, z, r) {
   const cz = clamp(z, o.z - o.d / 2, o.z + o.d / 2);
   return (x - cx) ** 2 + (z - cz) ** 2 < r * r;
 }
+// Obstacles may float (o.y0 = bottom, default 0), which is how upper floors,
+// table tops and ceilings work. `tol` is how high a ledge counts as walkable:
+// STEP_UP while walking (stairs), a hair while in the air.
 // would the cat at (x,z) standing at height y bump into the side of something?
-function catBlocked(x, z, y) {
-  for (const o of obstacles) if (y < o.h - 0.05 && overlaps(o, x, z, CAT_RADIUS)) return true;
+function catBlocked(x, z, y, tol = 0.05) {
+  for (const o of obstacles)
+    if (y < o.h - tol && y + CAT_HEIGHT > (o.y0 || 0) + 0.01 && overlaps(o, x, z, CAT_RADIUS)) return true;
   return false;
 }
 // highest surface under the cat
-function groundHeight(x, z, y) {
+function groundHeight(x, z, y, tol = 0.05) {
   let g = 0;
-  for (const o of obstacles) if (o.h <= y + 0.05 && overlaps(o, x, z, CAT_RADIUS)) g = Math.max(g, o.h);
+  for (const o of obstacles) if (o.h <= y + tol && overlaps(o, x, z, CAT_RADIUS)) g = Math.max(g, o.h);
   return g;
+}
+// lowest ceiling above the cat's head (Infinity if open sky)
+function ceilingHeight(x, z, y) {
+  let c = Infinity;
+  for (const o of obstacles)
+    if (o.y0 && o.y0 >= y + CAT_HEIGHT - 0.05 && overlaps(o, x, z, CAT_RADIUS * 0.8)) c = Math.min(c, o.y0);
+  return c;
 }
 function mouseBlocked(x, z) {
   for (const o of obstacles) if (overlaps(o, x, z, MOUSE_RADIUS + 0.05)) return true;
@@ -695,6 +921,13 @@ const previews = {};
     animated.forEach(f => f(0));
     previews[k] = snapshot(scene, lcam);
   }
+  // hide & seek maps: look down into the upstairs rooms
+  const hcam = new THREE.PerspectiveCamera(55, 1.5, 0.1, 400);
+  hcam.position.set(0, 24, 20); hcam.lookAt(0, 3, -1);
+  for (const k of Object.keys(HS_MAPS)) {
+    loadLevel(k);
+    previews[k] = snapshot(scene, hcam);
+  }
   mice.forEach(m => m.mesh.visible = true);
   // cats: a close-up portrait of each cat
   const catScene = new THREE.Scene();
@@ -739,7 +972,7 @@ buildChoices(['catChoices', 'overCatChoices'], 'pick-cat', CATS,
 buildChoices(['levelChoices', 'overLevelChoices'], 'pick-level', LEVELS,
   k => { levelKey = k; loadLevel(k); spawnCat(); mice.forEach(placeMouse); updateMenuBest(); }, levelKey);
 buildChoices(['viewChoices', 'overViewChoices'], 'pick-view', VIEWS,
-  k => { viewMode = k; }, viewMode);
+  k => { viewMode = k; chosenView = k; }, viewMode);
 document.getElementById('startBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
 document.getElementById('againBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
 document.getElementById('menuBtn').addEventListener('click', e => { e.target.blur(); showMenu(); });
@@ -754,13 +987,27 @@ function showMenu() {
   state = 'menu';
   overEl.classList.add('hidden'); hudEl.classList.add('hidden'); pausedEl.classList.add('hidden');
   menuEl.classList.remove('hidden');
-  spawnCat(); mice.forEach(placeMouse);
+  viewMode = chosenView;
+  setupMenuScene();
   updateMenuBest();
 }
 function startGame() {
   score = 0; timeLeft = ROUND_TIME;
-  spawnCat();
-  mice.forEach(placeMouse);
+  if (gameMode === 'hide') {
+    // hide & seek: always first person, on its own map
+    viewMode = 'first';
+    if (currentLevel !== hsMap) loadLevel(hsMap);
+    spawnCat(); hsPlaceCat();
+    mice.forEach(m => m.mesh.visible = false);
+    hsSetup();
+    timeLeft = HS_TIME;
+  } else {
+    viewMode = chosenView;
+    if (currentLevel !== levelKey) loadLevel(levelKey);
+    hsHideAll();
+    spawnCat();
+    mice.forEach(m => { m.mesh.visible = true; placeMouse(m); });
+  }
   updateHud();
   resetPounce();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
@@ -776,15 +1023,24 @@ function resumeGame() {
   pausedEl.classList.add('hidden');
   state = 'playing';
 }
-function endGame() {
+function endGame(won) {
   state = 'over';
-  document.getElementById('overMsg').textContent =
-    CATS[catDef].name + ' caught ' + score + (score === 1 ? ' mouse' : ' mice') + ' on ' + LEVELS[levelKey].name + '.';
+  const title = document.getElementById('overTitle'), msg = document.getElementById('overMsg');
+  if (gameMode === 'hide') {
+    title.textContent = won ? 'You found them all!' : "Time's up!";
+    msg.textContent = won
+      ? CATS[catDef].name + ' found all ' + HS_MICE + ' mice in the ' + HS_MAPS[hsMap].name + ' with ' + Math.ceil(timeLeft) + ' seconds left.'
+      : CATS[catDef].name + ' found ' + found + ' of ' + HS_MICE + ' mice in the ' + HS_MAPS[hsMap].name + '.';
+  } else {
+    title.textContent = "Time's up!";
+    msg.textContent =
+      CATS[catDef].name + ' caught ' + score + (score === 1 ? ' mouse' : ' mice') + ' on ' + LEVELS[levelKey].name + '.';
+  }
   recordBest();
   overEl.classList.remove('hidden');
 }
 function updateHud() {
-  scoreEl.textContent = 'Score: ' + score;
+  scoreEl.textContent = gameMode === 'hide' ? 'Found: ' + found + ' / ' + HS_MICE : 'Score: ' + score;
   timeEl.textContent = 'Time: ' + Math.ceil(timeLeft);
 }
 
@@ -816,15 +1072,19 @@ function updateCat(dt) {
 
   const p = cat.root.position, lim = ARENA - CAT_RADIUS;
   // move one axis at a time so the cat slides along obstacle sides
+  const tol = catState.onGround ? STEP_UP : 0.05;    // walking can climb stair steps
   const nx = clamp(p.x + catState.vx * dt, -lim, lim);
-  if (!catBlocked(nx, p.z, catState.y)) p.x = nx; else catState.vx = 0;
+  if (!catBlocked(nx, p.z, catState.y, tol)) p.x = nx; else catState.vx = 0;
   const nz = clamp(p.z + catState.vz * dt, -lim, lim);
-  if (!catBlocked(p.x, nz, catState.y)) p.z = nz; else catState.vz = 0;
+  if (!catBlocked(p.x, nz, catState.y, tol)) p.z = nz; else catState.vz = 0;
 
-  // vertical: jump, fall, land on obstacle tops
+  // vertical: jump, fall, land on obstacle tops, bump heads on ceilings
   catState.vy -= GRAVITY * dt;
+  const prevY = catState.y;
   catState.y += catState.vy * dt;
-  const g = groundHeight(p.x, p.z, Math.max(catState.y, catState.y - catState.vy * dt));
+  const ceil = ceilingHeight(p.x, p.z, prevY);
+  if (catState.y + CAT_HEIGHT > ceil) { catState.y = ceil - CAT_HEIGHT; catState.vy = Math.min(catState.vy, 0); }
+  const g = groundHeight(p.x, p.z, Math.max(catState.y, prevY), tol);
   if (catState.y <= g) { catState.y = g; catState.vy = 0; catState.onGround = true; }
   else catState.onGround = catState.y - g < 0.01;
   p.y = catState.y;
@@ -885,6 +1145,7 @@ function updateMice(dt, catching) {
 function updateCamera() {
   const fp = viewMode === 'first' && (state === 'playing' || state === 'paused');
   cat.root.visible = !fp;     // don't block the view with the cat's own body
+  if (levelRoof) levelRoof.visible = fp;
   if (fp) {
     if (camMode !== 'first') {
       camera.fov = 75; camera.near = 0.05; camera.updateProjectionMatrix();
@@ -893,7 +1154,7 @@ function updateCamera() {
     const h = cat.root.rotation.y, p = cat.root.position;
     const fx = Math.sin(h), fz = Math.cos(h);
     const eyeY = p.y + 1.3 + cat.body.position.y;
-    camera.position.set(p.x + fx * 0.45, eyeY, p.z + fz * 0.45);
+    camera.position.set(p.x + fx * 0.3, eyeY, p.z + fz * 0.3);
     camera.lookAt(p.x + fx * 8, eyeY - 1.6, p.z + fz * 8);
   } else if (camMode !== 'top') {
     fitCamera();
@@ -1025,12 +1286,31 @@ function setBest(n) {
   try { localStorage.setItem(bestKey(), String(n)); } catch (e) {}
 }
 function recordBest() {
+  if (gameMode === 'hide') return recordHsBest();
   const prev = getBest();
   const isNew = score > 0 && score > prev;
   if (isNew) setBest(score);
   document.getElementById('overBest').textContent = isNew ? 'New best! ' + score : 'Best: ' + prev;
 }
+function hsBestKey() { return 'catchase.hsbest.' + hsMap + '.' + catDef; }
+function getHsBest() {
+  try { return parseFloat(localStorage.getItem(hsBestKey())) || 0; } catch (e) { return 0; }
+}
+function recordHsBest() {
+  const prev = getHsBest(), el = document.getElementById('overBest');
+  const used = HS_TIME - timeLeft;
+  if (found >= HS_MICE && (!prev || used < prev)) {
+    try { localStorage.setItem(hsBestKey(), used.toFixed(1)); } catch (e) {}
+    el.textContent = 'New record! ' + used.toFixed(1) + 's';
+  } else el.textContent = prev ? 'Fastest: ' + prev.toFixed(1) + 's' : 'Fastest: none yet';
+}
 function updateMenuBest() {
+  if (gameMode === 'hide') {
+    const b = getHsBest();
+    document.getElementById('menuBest').textContent = 'Fastest ' + CATS[catDef].name + ' in the ' +
+      HS_MAPS[hsMap].name + ': ' + (b ? b.toFixed(1) + 's' : 'none yet');
+    return;
+  }
   document.getElementById('menuBest').textContent =
     'Best for ' + CATS[catDef].name + ' on ' + LEVELS[levelKey].name + ': ' + getBest();
 }
@@ -1108,7 +1388,7 @@ function minimapColor(obj, fallback) {
   return '#' + (c ? c.getHexString() : fallback);
 }
 function updateMinimap() {
-  const show = viewMode === 'first' && (state === 'playing' || state === 'paused');
+  const show = viewMode === 'first' && gameMode !== 'hide' && (state === 'playing' || state === 'paused');
   minimapCanvas.style.display = show ? 'block' : 'none';
   if (!show) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1576,6 +1856,186 @@ function buildNightParkLevel() {
   stump(-1, -10); stump(11, 11);
 }
 
+// ===== hide & seek mode =====
+// First person only, on an indoor map with several floors. A fixed number of
+// mice hide under and behind furniture. Getting close makes one run; if you
+// lose it, it hides again somewhere nearby. Find them all before time runs out.
+const MODES = { classic: { name: 'Classic' }, hide: { name: 'Hide & Seek' } };
+const HS_TIME = 120, HS_MICE = 6, HS_NOTICE = 3.5, HS_CALM_DIST = 9;
+let found = 0;
+const hsMice = [];
+for (let i = 0; i < HS_MICE; i++) {
+  const mesh = makeMouse();
+  mesh.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  mesh.visible = false;
+  scene.add(mesh);
+  hsMice.push({ mesh, y: 0, state: 'caught', dir: 0, side: 1, legT: 0, calm: 0, stuck: 0, tx: 0, tz: 0 });
+}
+
+// can a mouse standing on floor height y be at (x,z)? (walls, furniture, and
+// on upper floors there has to be floor underneath, so no running into the stairwell)
+function hsMouseBlocked(x, z, y) {
+  let support = y < 0.05;
+  for (const o of obstacles) {
+    if (!overlaps(o, x, z, MOUSE_RADIUS + 0.05)) continue;
+    if ((o.y0 || 0) < y + 0.55 && o.h > y + 0.05) return true;
+    if (Math.abs(o.h - y) < 0.06 && overlaps(o, x, z, 0.05)) support = true;
+  }
+  return !support;
+}
+// is there a wall (or other tall thing) between the cat and this mouse?
+function hsWallBetween(m) {
+  const c = cat.root.position, p = m.mesh.position, y = m.y + 0.3;
+  const n = Math.ceil(Math.hypot(p.x - c.x, p.z - c.z) / 0.25);
+  for (let i = 1; i < n; i++) {
+    const x = c.x + (p.x - c.x) * i / n, z = c.z + (p.z - c.z) * i / n;
+    for (const o of obstacles)
+      if (o.tall && (o.y0 || 0) <= y && o.h >= y && overlaps(o, x, z, 0.02)) return true;
+  }
+  return false;
+}
+function hsPathClear(x0, z0, x1, z1, y) {
+  const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.3);
+  for (let i = 1; i <= n; i++) if (hsMouseBlocked(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, y)) return false;
+  return true;
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// put the cat at the map's front door
+function hsPlaceCat() {
+  const s = HS_SPAWN[hsMap];
+  cat.root.position.set(s.x, 0, s.z);
+  catHeading = s.heading; cat.root.rotation.y = s.heading;
+}
+// hide the mice: half downstairs, half upstairs, none right next to the start
+function hsSetup() {
+  found = 0;
+  const s = HS_SPAWN[hsMap];
+  const ok = HS_SPOTS[hsMap].filter(([x, z]) => Math.hypot(x - s.x, z - s.z) > 6);
+  const floors = [...new Set(ok.map(p => p[2]))];
+  const per = Math.ceil(HS_MICE / floors.length);
+  let picks = [];
+  for (const f of floors) picks.push(...shuffle(ok.filter(p => p[2] === f)).slice(0, per));
+  picks = shuffle(picks).slice(0, HS_MICE);
+  hsMice.forEach((m, i) => {
+    const [x, z, y] = picks[i];
+    m.y = y; m.mesh.position.set(x, y, z);
+    m.dir = rand(0, Math.PI * 2); m.mesh.rotation.y = m.dir;
+    m.state = 'hidden'; m.calm = 0; m.stuck = 0;
+    m.mesh.visible = true;
+  });
+}
+function hsHideAll() { hsMice.forEach(m => { m.mesh.visible = false; m.state = 'caught'; }); }
+
+// step toward angle `want`, sliding around things in the way (commits to one side)
+function hsMove(m, want, speed, dt, probe = 0.4) {
+  const p = m.mesh.position, st = speed * dt;
+  for (const side of [m.side, -m.side]) {
+    for (let k = 0; k <= 9; k++) {
+      const a = want + side * k * 0.35;
+      if (!hsMouseBlocked(p.x + Math.sin(a) * probe, p.z + Math.cos(a) * probe, m.y) &&
+          !hsMouseBlocked(p.x + Math.sin(a) * st, p.z + Math.cos(a) * st, m.y)) {
+        m.dir = a; m.side = side;
+        p.x += Math.sin(a) * st; p.z += Math.cos(a) * st;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+// after losing the cat: the nearest free hiding spot on this floor it can run straight to
+function hsPickSpot(m) {
+  const p = m.mesh.position;
+  let best = null, bd = Infinity;
+  for (const [x, z, y] of HS_SPOTS[hsMap]) {
+    if (Math.abs(y - m.y) > 0.1) continue;
+    if (hsMice.some(o => o !== m && o.state !== 'caught' && Math.hypot(o.mesh.position.x - x, o.mesh.position.z - z) < 1)) continue;
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d < bd && d < 12 && hsPathClear(p.x, p.z, x, z, m.y)) { bd = d; best = [x, z]; }
+  }
+  return best;
+}
+
+function updateHsMice(dt) {
+  const c = cat.root.position;
+  for (const m of hsMice) {
+    if (m.state === 'caught') continue;
+    const p = m.mesh.position;
+    const d = Math.hypot(p.x - c.x, p.z - c.z);
+    const sameFloor = Math.abs(catState.y - m.y) < 1.6;
+    const sees = sameFloor && (d < 1.8 || (d < HS_NOTICE && !hsWallBetween(m)));
+    let speed = 0;
+    if (m.state === 'hidden' || m.state === 'return') {
+      if (sees) { m.state = 'flee'; m.calm = 0; }
+    }
+    if (m.state === 'flee') {
+      hsMove(m, Math.atan2(p.x - c.x, p.z - c.z), 6, dt);
+      speed = 6;
+      // lost the cat for a couple of seconds? go hide again
+      if (!sameFloor || d > HS_CALM_DIST || (d > 5 && hsWallBetween(m))) m.calm += dt; else m.calm = 0;
+      if (m.calm > 2) {
+        const spot = hsPickSpot(m);
+        if (spot) { m.state = 'return'; m.tx = spot[0]; m.tz = spot[1]; m.stuck = 0; m.returnT = 0; }
+        else m.state = 'hidden';                       // nowhere to go: freeze where it is
+      }
+    } else if (m.state === 'return') {
+      const dist = Math.hypot(m.tx - p.x, m.tz - p.z);
+      if (dist < 0.1) { m.state = 'hidden'; m.dir += Math.PI; }
+      else {
+        // look ahead no further than the spot itself (spots sit right next to furniture)
+        const moved = hsMove(m, Math.atan2(m.tx - p.x, m.tz - p.z), Math.min(4, dist / Math.max(dt, 1e-4)), dt,
+                             Math.min(0.4, dist));
+        speed = 4;
+        m.stuck = moved ? 0 : m.stuck + dt;
+        m.returnT += dt;
+        if (m.stuck > 2 || m.returnT > 6) m.state = 'hidden';   // can't get there: hide right here
+      }
+    }
+    m.mesh.rotation.y = m.dir;
+    m.legT += dt * speed * 4;
+    m.mesh.children[0].position.y = 0.3 + Math.abs(Math.sin(m.legT)) * 0.05;
+
+    // caught when the cat touches it (on top of a bed counts, mice under it are close enough)
+    if (d < CATCH_DIST && Math.abs(catState.y - m.y) < 1.2) {
+      m.state = 'caught'; m.mesh.visible = false;
+      found++;
+      updateHud();
+      onCatchSound();
+      swipePaw();
+      if (found >= HS_MICE) endGame(true);
+    }
+  }
+}
+
+// ---- switching modes ----
+function setMode(k) {
+  gameMode = k;
+  const hs = k === 'hide';
+  for (const id of ['classicOpts', 'overClassicOpts']) document.getElementById(id).classList.toggle('hidden', hs);
+  for (const id of ['hsOpts', 'overHsOpts']) document.getElementById(id).classList.toggle('hidden', !hs);
+  document.querySelectorAll('.classic-hint').forEach(e => e.classList.toggle('hidden', hs));
+  document.querySelectorAll('.hs-hint').forEach(e => e.classList.toggle('hidden', !hs));
+  document.getElementById('menuSub').textContent = hs
+    ? 'Find all ' + HS_MICE + ' hidden mice in ' + (HS_TIME / 60) + ' minutes.'
+    : 'Catch as many mice as you can in 60 seconds.';
+  if (state === 'menu') setupMenuScene();
+  updateMenuBest();
+}
+// what the menu shows behind the panel
+function setupMenuScene() {
+  const want = gameMode === 'hide' ? hsMap : levelKey;
+  if (currentLevel !== want) loadLevel(want);
+  spawnCat();
+  hsHideAll();
+  if (gameMode === 'hide') { hsPlaceCat(); mice.forEach(m => m.mesh.visible = false); }
+  else { mice.forEach(m => { m.mesh.visible = true; placeMouse(m); }); }
+}
+previews.classic = previews.beach;
+previews.hide = previews.house;
+buildChoices(['modeChoices', 'overModeChoices'], 'pick-mode', MODES, k => setMode(k), gameMode);
+buildChoices(['hsMapChoices', 'overHsMapChoices'], 'pick-hsmap', HS_MAPS,
+  k => { hsMap = k; if (state === 'menu') setupMenuScene(); updateMenuBest(); }, hsMap);
+
 // ================= loop =================
 let last = performance.now(), clock = 0;
 function frame(now) {
@@ -1584,15 +2044,17 @@ function frame(now) {
   for (const f of animated) f(clock);
   if (state === 'playing') {
     updateCat(dt);
-    updateMice(dt, true);
-    timeLeft -= dt;
-    if (timeLeft <= 0) { timeLeft = 0; updateHud(); endGame(); }
-    else updateHud();
+    if (gameMode === 'hide') updateHsMice(dt); else updateMice(dt, true);
+    if (state === 'playing') {          // (finding the last mouse already ended the round)
+      timeLeft -= dt;
+      if (timeLeft <= 0) { timeLeft = 0; updateHud(); endGame(false); }
+      else updateHud();
+    }
   } else if (state === 'menu') {
     // idle preview: cat turns slowly so you can see it, mice wander
     cat.root.rotation.y += dt * 0.6;
     animateCat(cat, dt, 0, false);
-    updateMice(dt, false);
+    if (gameMode !== 'hide') updateMice(dt, false);
   } else if (state === 'over') {
     animateCat(cat, dt, 0, false);
   }

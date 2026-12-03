@@ -30,6 +30,16 @@ You can also download `index.html` and double-click it. You need an internet con
 - Your best score for each cat and level is saved in your browser.
 - In the cat's eyes view, a small map in the corner shows where the mice are.
 
+## Hide & Seek mode
+
+Pick **Hide & Seek** under Mode on the main menu. It is played through the cat's eyes only, on its own map:
+
+- **House:** two floors connected by a staircase. Downstairs has a living room, kitchen, dining room and front hall. Upstairs has two bedrooms, a bathroom and a landing.
+- 6 mice hide under and behind the furniture, 3 on each floor.
+- Get close to a mouse and it runs. If you lose it, it hides again nearby.
+- Find all 6 before the 2-minute timer runs out. Your fastest time for each cat is saved.
+- Walk up the stairs to search upstairs. You can jump onto beds and tables to reach mice hiding underneath.
+
 ## Cats, levels and views
 
 Pick your cat, level and view from the main menu. You can also change them on the end-of-round screen before playing again:
