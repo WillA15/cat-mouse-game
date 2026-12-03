@@ -27,6 +27,7 @@
   .btn:hover { filter: brightness(1.1); }
   .hint { color: #c9cfdb; font-size: 15px !important; }
   .hidden { display: none !important; }
+  .best { color: #ffd27a; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -43,6 +44,7 @@
     <h2>View</h2>
     <div class="choices" id="viewChoices"></div>
     <button class="btn" id="startBtn">Start</button>
+    <p class="hint" id="menuBest"></p>
     <p class="hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump</p>
     <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump</p>
     <p class="hint">Hop onto obstacles to cut across and reach mice faster.</p>
@@ -53,6 +55,7 @@
   <div class="panel">
     <h1>Time's up!</h1>
     <p id="overMsg"></p>
+    <p id="overBest" class="best"></p>
     <div class="compact">
       <h2>Change cat</h2>
       <div class="choices" id="overCatChoices"></div>
@@ -724,9 +727,9 @@ function buildChoices(containerIds, group, items, onPick, selected) {
   }
 }
 buildChoices(['catChoices', 'overCatChoices'], 'pick-cat', CATS,
-  k => { catDef = k; spawnCat(); }, catDef);
+  k => { catDef = k; spawnCat(); updateMenuBest(); }, catDef);
 buildChoices(['levelChoices', 'overLevelChoices'], 'pick-level', LEVELS,
-  k => { levelKey = k; loadLevel(k); spawnCat(); mice.forEach(placeMouse); }, levelKey);
+  k => { levelKey = k; loadLevel(k); spawnCat(); mice.forEach(placeMouse); updateMenuBest(); }, levelKey);
 buildChoices(['viewChoices', 'overViewChoices'], 'pick-view', VIEWS,
   k => { viewMode = k; }, viewMode);
 document.getElementById('startBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
@@ -744,6 +747,7 @@ function showMenu() {
   overEl.classList.add('hidden'); hudEl.classList.add('hidden'); pausedEl.classList.add('hidden');
   menuEl.classList.remove('hidden');
   spawnCat(); mice.forEach(placeMouse);
+  updateMenuBest();
 }
 function startGame() {
   score = 0; timeLeft = ROUND_TIME;
@@ -767,6 +771,7 @@ function endGame() {
   state = 'over';
   document.getElementById('overMsg').textContent =
     CATS[catDef].name + ' caught ' + score + (score === 1 ? ' mouse' : ' mice') + ' on ' + LEVELS[levelKey].name + '.';
+  recordBest();
   overEl.classList.remove('hidden');
 }
 function updateHud() {
@@ -943,6 +948,27 @@ function updatePaw(dt) {
   pawRig.position.copy(camera.position);
   pawRig.quaternion.copy(camera.quaternion);
 }
+
+// ===== best scores =====
+// Best score per level + cat, kept in localStorage (wrapped: it can throw on file://).
+function bestKey() { return 'catchase.best.' + levelKey + '.' + catDef; }
+function getBest() {
+  try { return parseInt(localStorage.getItem(bestKey()), 10) || 0; } catch (e) { return 0; }
+}
+function setBest(n) {
+  try { localStorage.setItem(bestKey(), String(n)); } catch (e) {}
+}
+function recordBest() {
+  const prev = getBest();
+  const isNew = score > 0 && score > prev;
+  if (isNew) setBest(score);
+  document.getElementById('overBest').textContent = isNew ? 'New best! ' + score : 'Best: ' + prev;
+}
+function updateMenuBest() {
+  document.getElementById('menuBest').textContent =
+    'Best for ' + CATS[catDef].name + ' on ' + LEVELS[levelKey].name + ': ' + getBest();
+}
+updateMenuBest();
 
 // ================= loop =================
 let last = performance.now(), clock = 0;
