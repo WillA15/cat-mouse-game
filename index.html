@@ -635,6 +635,7 @@ function placeMouse(m) {
   m.mesh.position.set(x, 0, z);
   m.dir = rand(0, Math.PI * 2);
   m.turnTimer = 0;
+  m.hideObs = null;
 }
 
 // ================= input =================
@@ -830,8 +831,9 @@ function updateMice(dt, catching) {
     const p = m.mesh.position;
     const dx = p.x - cat.root.position.x, dz = p.z - cat.root.position.z;
     const d = Math.hypot(dx, dz);
-    let speed;
-    if (catching && d < 5) {             // flee from the cat
+    let speed = catching ? mouseHide(m, d, dt) : null;
+    if (speed !== null) {                // hiding behind an obstacle (see mouseHide)
+    } else if (catching && d < 5) {      // flee from the cat
       const away = Math.atan2(dx, dz);
       m.dir += Math.atan2(Math.sin(away - m.dir), Math.cos(away - m.dir)) * Math.min(1, 6 * dt);
       speed = 6;
@@ -942,6 +944,92 @@ function updatePaw(dt) {
   paw.rotation.set(0.45 + press * 0.35, -0.15, 0.1);
   pawRig.position.copy(camera.position);
   pawRig.quaternion.copy(camera.quaternion);
+}
+
+// ===== mice hide behind obstacles =====
+// A fleeing mouse sometimes runs to the far side of a nearby obstacle and
+// huddles against it. It stays while the obstacle blocks the cat's line of
+// sight, and bolts if the cat comes around it or jumps on top.
+// Returns the mouse's speed while it is hiding, or null to use normal flee/wander.
+const HIDE_RANGE = 6, HIDE_CHANCE = 0.4, HIDE_GAP = MOUSE_RADIUS + 0.12;
+function catOnTopOf(o) {
+  const c = cat.root.position;
+  return catState.y >= o.h - 0.05 && overlaps(o, c.x, c.z, CAT_RADIUS);
+}
+// does the segment (ax,az)->(bx,bz) pass through obstacle o's footprint?
+function segHitsBox(o, ax, az, bx, bz) {
+  let t0 = 0, t1 = 1;
+  const d = [bx - ax, bz - az], a = [ax, az];
+  const lo = [o.x - o.w / 2, o.z - o.d / 2], hi = [o.x + o.w / 2, o.z + o.d / 2];
+  for (let i = 0; i < 2; i++) {
+    if (Math.abs(d[i]) < 1e-9) { if (a[i] < lo[i] || a[i] > hi[i]) return false; continue; }
+    let ta = (lo[i] - a[i]) / d[i], tb = (hi[i] - a[i]) / d[i];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+// spot pressed against o's face that points away from the cat
+function hideSpot(o, cx, cz) {
+  let ux = o.x - cx, uz = o.z - cz;
+  const len = Math.hypot(ux, uz) || 1; ux /= len; uz /= len;
+  const hw = o.w / 2, hd = o.d / 2;
+  const tx = Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : Infinity;
+  const tz = Math.abs(uz) > 1e-6 ? hd / Math.abs(uz) : Infinity;
+  const t = Math.min(tx, tz);
+  let x = clamp(o.x + ux * t, o.x - hw, o.x + hw), z = clamp(o.z + uz * t, o.z - hd, o.z + hd);
+  if (tx < tz) x = o.x + Math.sign(ux) * (hw + HIDE_GAP);
+  else z = o.z + Math.sign(uz) * (hd + HIDE_GAP);
+  return { x, z };
+}
+function mouseHide(m, d, dt) {
+  const p = m.mesh.position, cx = cat.root.position.x, cz = cat.root.position.z;
+  const lim = ARENA - 1;
+  m.hideCooldown = Math.max(0, (m.hideCooldown || 0) - dt);
+  if (m.hideObs && !obstacles.includes(m.hideObs)) m.hideObs = null;   // level changed
+  if (!m.hideObs) {
+    if (d >= 5 || m.hideCooldown > 0) return null;
+    m.hideCooldown = 0.7;                       // re-roll at most this often
+    if (Math.random() > HIDE_CHANCE) return null;
+    let best = null, bestScore = Infinity;
+    for (const o of obstacles) {
+      const ox = clamp(p.x, o.x - o.w / 2, o.x + o.w / 2), oz = clamp(p.z, o.z - o.d / 2, o.z + o.d / 2);
+      const dist = Math.hypot(p.x - ox, p.z - oz);
+      if (dist > HIDE_RANGE || catOnTopOf(o)) continue;
+      const s = hideSpot(o, cx, cz);
+      if (Math.abs(s.x) > lim || Math.abs(s.z) > lim || mouseBlocked(s.x, s.z)) continue;
+      const between = segHitsBox(o, p.x, p.z, cx, cz);
+      const val = dist + (between ? 6 : 0) + rand(0, 1.5);
+      if (val < bestScore) { bestScore = val; best = { o, s }; }
+    }
+    if (!best) return null;
+    m.hideObs = best.o; m.hideX = best.s.x; m.hideZ = best.s.z;
+    m.hideTimer = rand(5, 9); m.hideIn = false; m.hideSide = Math.random() < 0.5 ? 1 : -1;
+  }
+  const o = m.hideObs;
+  m.hideTimer -= dt;
+  const bolt = () => { m.hideObs = null; m.hideCooldown = rand(1.5, 3); return null; };
+  if (m.hideTimer <= 0 || catOnTopOf(o)) return bolt();
+  const tx = m.hideX - p.x, tz = m.hideZ - p.z, dist = Math.hypot(tx, tz);
+  if (m.hideIn || dist < 0.06) {
+    // huddled: bolt if the cat is close and can see past the obstacle
+    m.hideIn = true;
+    if (d < 6 && !segHitsBox(o, cx, cz, p.x, p.z)) return bolt();
+    m.dir = Math.atan2(o.x - m.hideX, o.z - m.hideZ) + Math.PI / 2 * m.hideSide +
+            Math.sin(clock * 40 + m.hideSide) * 0.06;      // face along the wall, trembling
+    if (dist > 0.02) { p.x += tx * Math.min(1, 8 * dt); p.z += tz * Math.min(1, 8 * dt); }
+    return 0;
+  }
+  // running to the spot: give up if the cat got there first; otherwise steer
+  // toward it, sliding around anything in the way
+  if (Math.hypot(cx - m.hideX, cz - m.hideZ) < 1.5) return bolt();
+  const want = Math.atan2(tx, tz), probe = Math.min(0.3, dist);
+  for (let k = 0; k <= 8; k++) {
+    const a = want + m.hideSide * (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.4;
+    if (!mouseBlocked(p.x + Math.sin(a) * probe, p.z + Math.cos(a) * probe)) { m.dir = a; break; }
+  }
+  return Math.min(6, dist / Math.max(dt, 1e-4));    // don't overshoot into the obstacle
 }
 
 // ================= loop =================
