@@ -755,6 +755,7 @@ function startGame() {
   spawnCat();
   mice.forEach(placeMouse);
   updateHud();
+  resetPounce();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
   state = 'playing';
@@ -804,6 +805,7 @@ function updateCat(dt) {
   catState.vx *= damp; catState.vz *= damp;
   let sp = Math.hypot(catState.vx, catState.vz);
   if (sp > CAT_MAX_SPEED) { catState.vx *= CAT_MAX_SPEED / sp; catState.vz *= CAT_MAX_SPEED / sp; sp = CAT_MAX_SPEED; }
+  sp = pounceBoost(dt, sp);
 
   const p = cat.root.position, lim = ARENA - CAT_RADIUS;
   // move one axis at a time so the cat slides along obstacle sides
@@ -1137,6 +1139,38 @@ function updateMinimap() {
   g.lineTo(cx - fx * L * 0.6 + fz * W, cz - fz * L * 0.6 - fx * W);
   g.lineTo(cx - fx * L * 0.6 - fz * W, cz - fz * L * 0.6 + fx * W);
   g.closePath(); g.fill(); g.stroke();
+// ===== pounce =====
+// Shift: short lunge forward (where the cat faces) with a small hop, then a cooldown.
+const POUNCE_TIME = 0.25, POUNCE_SPEED = CAT_MAX_SPEED * 2, POUNCE_HOP = 4, POUNCE_COOLDOWN = 1.5;
+let pounceTimer = 0, pounceCooldown = 0, pounceDirX = 0, pounceDirZ = 0;
+const pounceEl = document.createElement('span');
+pounceEl.textContent = 'Pounce [Shift]';
+Object.assign(pounceEl.style, { position: 'fixed', bottom: '16px', left: '50%', transform: 'translateX(-50%)',
+  fontSize: '18px', transition: 'opacity .15s', opacity: '1', color: '#ffd27a' });
+hudEl.appendChild(pounceEl);   // lives in #hud, so it hides with it; fixed, so it doesn't shift #score/#time
+function setPounceHud() {
+  const ready = pounceCooldown <= 0;
+  pounceEl.style.opacity = ready ? '1' : '0.35';
+  pounceEl.style.color = ready ? '#ffd27a' : '#fff';
+}
+function resetPounce() { pounceTimer = 0; pounceCooldown = 0; setPounceHud(); }
+window.addEventListener('keydown', e => {
+  if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return;
+  if (e.repeat || state !== 'playing' || pounceCooldown > 0) return;
+  const h = viewMode === 'first' ? catHeading : cat.root.rotation.y;
+  pounceDirX = Math.sin(h); pounceDirZ = Math.cos(h);
+  pounceTimer = POUNCE_TIME; pounceCooldown = POUNCE_COOLDOWN;
+  if (catState.onGround) { catState.vy = POUNCE_HOP; catState.onGround = false; }
+  setPounceHud();
+});
+// called from updateCat after the speed cap: during a lunge, override the velocity (exceeding the cap);
+// updateCat's normal axis-by-axis movement then handles obstacle collisions
+function pounceBoost(dt, sp) {
+  if (pounceCooldown > 0) { pounceCooldown -= dt; if (pounceCooldown <= 0) setPounceHud(); }
+  if (pounceTimer <= 0) return sp;
+  pounceTimer -= dt;
+  catState.vx = pounceDirX * POUNCE_SPEED; catState.vz = pounceDirZ * POUNCE_SPEED;
+  return POUNCE_SPEED;
 }
 
 // ================= loop =================
