@@ -854,6 +854,7 @@ function updateMice(dt, catching) {
     if (catching && d < CATCH_DIST) {
       score++;
       updateHud();
+      onCatchSound();
       if (viewMode === 'first') swipePaw();
       placeMouse(m);
     }
@@ -942,6 +943,58 @@ function updatePaw(dt) {
   paw.rotation.set(0.45 + press * 0.35, -0.15, 0.1);
   pawRig.position.copy(camera.position);
   pawRig.quaternion.copy(camera.quaternion);
+}
+
+// ===== catch sound =====
+// Web Audio only, no files. The context is created/resumed on the first
+// keydown or click because browsers block audio before user interaction.
+let catchAudio = null;
+function unlockCatchAudio() {
+  try {
+    if (!catchAudio) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      catchAudio = new AC();
+    }
+    if (catchAudio.state === 'suspended') catchAudio.resume();
+  } catch (e) { /* audio unavailable: stay silent */ }
+}
+window.addEventListener('keydown', unlockCatchAudio, true);
+window.addEventListener('pointerdown', unlockCatchAudio, true);
+window.addEventListener('click', unlockCatchAudio, true);
+
+function onCatchSound() {
+  unlockCatchAudio();
+  if (!catchAudio || catchAudio.state !== 'running') return;
+  const ac = catchAudio, t = ac.currentTime;
+  const out = ac.createGain();
+  out.gain.value = 0.35; // moderate master volume
+  out.connect(ac.destination);
+
+  // squeak: quick upward-then-down pitch sweep
+  const sq = ac.createOscillator(), sqG = ac.createGain();
+  sq.type = 'triangle';
+  sq.frequency.setValueAtTime(1500, t);
+  sq.frequency.exponentialRampToValueAtTime(3200, t + 0.06);
+  sq.frequency.exponentialRampToValueAtTime(2200, t + 0.14);
+  sqG.gain.setValueAtTime(0.0001, t);
+  sqG.gain.exponentialRampToValueAtTime(0.5, t + 0.01);
+  sqG.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+  sq.connect(sqG); sqG.connect(out);
+  sq.start(t); sq.stop(t + 0.18);
+
+  // pounce: soft low thud
+  const th = ac.createOscillator(), thG = ac.createGain();
+  th.type = 'sine';
+  th.frequency.setValueAtTime(140, t);
+  th.frequency.exponentialRampToValueAtTime(45, t + 0.15);
+  thG.gain.setValueAtTime(0.0001, t);
+  thG.gain.exponentialRampToValueAtTime(0.8, t + 0.008);
+  thG.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  th.connect(thG); thG.connect(out);
+  th.start(t); th.stop(t + 0.22);
+
+  th.onended = () => out.disconnect();
 }
 
 // ================= loop =================
