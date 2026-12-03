@@ -855,6 +855,7 @@ function updateMice(dt, catching) {
       score++;
       updateHud();
       if (viewMode === 'first') swipePaw();
+      if (viewMode === 'top') showCatchPopup(p.x, p.y + 0.5, p.z, '+1');
       placeMouse(m);
     }
   }
@@ -942,6 +943,33 @@ function updatePaw(dt) {
   paw.rotation.set(0.45 + press * 0.35, -0.15, 0.1);
   pawRig.position.copy(camera.position);
   pawRig.quaternion.copy(camera.quaternion);
+}
+
+// ===== catch popup =====
+// a "+1" that floats up and fades where a mouse was caught (top-down view only)
+(function () {
+  const css = document.createElement('style');
+  css.textContent =
+    '.catch-pop { position: fixed; transform: translate(-50%, -50%); color: #fff; font-weight: 800; font-size: 28px;' +
+    ' pointer-events: none; white-space: nowrap; z-index: 5; -webkit-text-stroke: 1px #222;' +
+    ' text-shadow: 0 0 3px #000, 0 2px 4px rgba(0,0,0,.8); animation: catchPop 0.8s ease-out forwards; }' +
+    '@keyframes catchPop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }' +
+    ' 20% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }' +
+    ' 100% { opacity: 0; transform: translate(-50%, -250%) scale(1); } }';
+  document.head.appendChild(css);
+})();
+const _popVec = new THREE.Vector3();
+function showCatchPopup(worldX, worldY, worldZ, text) {
+  _popVec.set(worldX, worldY, worldZ).project(camera);
+  if (_popVec.z > 1) return;                       // behind the camera
+  const el = document.createElement('div');
+  el.className = 'catch-pop';
+  el.textContent = text;
+  el.style.left = ((_popVec.x + 1) / 2 * window.innerWidth) + 'px';
+  el.style.top = ((1 - _popVec.y) / 2 * window.innerHeight) + 'px';
+  el.addEventListener('animationend', () => el.remove());
+  setTimeout(() => el.remove(), 1500);             // fallback if animationend never fires
+  document.body.appendChild(el);
 }
 
 // ================= loop =================
