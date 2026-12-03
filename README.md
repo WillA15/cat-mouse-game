@@ -15,17 +15,25 @@ You can also download `index.html` and double-click it. You need an internet con
 | Move (top-down view) | WASD or arrow keys (press two at once to move diagonally) |
 | Move (cat's eyes view) | W / ↑ forward, S / ↓ back, A / D or ← / → turn |
 | Jump | Space |
+| Pounce (quick lunge, 1.5 s recharge) | Shift |
 | Pause / resume | Escape to pause, Space to resume (the pause screen also has Quit to main menu) |
 | Start / play again | Space or the on-screen buttons |
 
+**On a phone or tablet:** drag the joystick (bottom-left) to move, and tap Jump, Pounce or the pause button.
+
 - You catch a mouse by touching it, and each catch is worth 1 point.
+- **Golden mice** run faster and are worth 3 points.
+- **Mice carrying cheese** are worth 1 point and add 5 seconds to the timer.
 - The round ends when the timer reaches 0.
 - Obstacles are low enough to jump onto. Hop over them to cut across while the mice have to run around.
+- Chased mice sometimes hide behind an obstacle. Go around it or jump on top to flush them out.
+- Your best score for each cat and level is saved in your browser.
+- In the cat's eyes view, a small map in the corner shows where the mice are.
 
 ## Cats, levels and views
 
 Pick your cat, level and view from the main menu. You can also change them on the end-of-round screen before playing again:
 
-- **Cats:** Ginger, Shadow, Siamese
-- **Levels:** Beach, Garden, City Streets
+- **Cats:** Ginger, Shadow, Siamese, Smokey
+- **Levels:** Beach, Garden, City Streets, Kitchen, Night Park
 - **Views:** Top-down (the whole arena from above) or Cat's eyes (1st person, seeing what the cat sees)

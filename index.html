@@ -45,7 +45,7 @@
     <div class="choices" id="viewChoices"></div>
     <button class="btn" id="startBtn">Start</button>
     <p class="hint" id="menuBest"></p>
-    <p class="hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump</p>
+    <p class="hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump &middot; Shift to pounce</p>
     <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump</p>
     <p class="hint">Hop onto obstacles to cut across and reach mice faster.</p>
   </div>
@@ -873,7 +873,7 @@ function updateMice(dt, catching) {
       updateHud();
       onCatchSound();
       if (viewMode === 'first') swipePaw();
-      if (viewMode === 'top') showCatchPopup(p.x, p.y + 0.5, p.z, '+1');
+      if (viewMode === 'top') showCatchPopup(p.x, p.y + 0.5, p.z, '+' + pts + (m.bonusTime ? '  +' + m.bonusTime + 's' : ''));
       placeMouse(m);
     }
   }
@@ -1014,6 +1014,7 @@ function onCatchSound() {
 
   th.onended = () => out.disconnect();
 }
+
 // ===== best scores =====
 // Best score per level + cat, kept in localStorage (wrapped: it can throw on file://).
 function bestKey() { return 'catchase.best.' + levelKey + '.' + catDef; }
@@ -1034,6 +1035,7 @@ function updateMenuBest() {
     'Best for ' + CATS[catDef].name + ' on ' + LEVELS[levelKey].name + ': ' + getBest();
 }
 updateMenuBest();
+
 // ===== mouse kinds =====
 // Each time a mouse is placed it becomes normal, golden (faster, 3 points)
 // or cheese (carries a wedge, 1 point + 5 seconds). The body material is
@@ -1060,6 +1062,8 @@ function setMouseKind(m) {
     m.cheeseMesh = wedge;
   }
   m.cheeseMesh.visible = k.cheese;
+}
+
 // ===== catch popup =====
 // a "+1" that floats up and fades where a mouse was caught (top-down view only)
 (function () {
@@ -1085,12 +1089,14 @@ function showCatchPopup(worldX, worldY, worldZ, text) {
   el.addEventListener('animationend', () => el.remove());
   setTimeout(() => el.remove(), 1500);             // fallback if animationend never fires
   document.body.appendChild(el);
+}
+
 // ===== minimap =====
 // In first person you can't see behind you, so a small north-up map of the
 // arena sits in the bottom-left corner: obstacles, mice and the cat.
 const MINIMAP_SIZE = 150;
 const minimapCanvas = document.createElement('canvas');
-minimapCanvas.style.cssText = 'position:fixed;left:12px;bottom:12px;width:' + MINIMAP_SIZE + 'px;height:' +
+minimapCanvas.style.cssText = 'position:fixed;left:12px;top:56px;width:' + MINIMAP_SIZE + 'px;height:' +
   MINIMAP_SIZE + 'px;pointer-events:none;display:none;';
 document.body.appendChild(minimapCanvas);
 const minimapCtx = minimapCanvas.getContext('2d');
@@ -1147,13 +1153,15 @@ function updateMinimap() {
   g.lineTo(cx - fx * L * 0.6 + fz * W, cz - fz * L * 0.6 - fx * W);
   g.lineTo(cx - fx * L * 0.6 - fz * W, cz - fz * L * 0.6 + fx * W);
   g.closePath(); g.fill(); g.stroke();
+}
+
 // ===== pounce =====
 // Shift: short lunge forward (where the cat faces) with a small hop, then a cooldown.
 const POUNCE_TIME = 0.25, POUNCE_SPEED = CAT_MAX_SPEED * 2, POUNCE_HOP = 4, POUNCE_COOLDOWN = 1.5;
 let pounceTimer = 0, pounceCooldown = 0, pounceDirX = 0, pounceDirZ = 0;
 const pounceEl = document.createElement('span');
 pounceEl.textContent = 'Pounce [Shift]';
-Object.assign(pounceEl.style, { position: 'fixed', bottom: '16px', left: '50%', transform: 'translateX(-50%)',
+Object.assign(pounceEl.style, { position: 'fixed', top: '52px', right: '20px',
   fontSize: '18px', transition: 'opacity .15s', opacity: '1', color: '#ffd27a' });
 hudEl.appendChild(pounceEl);   // lives in #hud, so it hides with it; fixed, so it doesn't shift #score/#time
 function setPounceHud() {
@@ -1164,13 +1172,16 @@ function setPounceHud() {
 function resetPounce() { pounceTimer = 0; pounceCooldown = 0; setPounceHud(); }
 window.addEventListener('keydown', e => {
   if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return;
-  if (e.repeat || state !== 'playing' || pounceCooldown > 0) return;
+  if (!e.repeat) tryPounce();
+});
+function tryPounce() {
+  if (state !== 'playing' || pounceCooldown > 0) return;
   const h = viewMode === 'first' ? catHeading : cat.root.rotation.y;
   pounceDirX = Math.sin(h); pounceDirZ = Math.cos(h);
   pounceTimer = POUNCE_TIME; pounceCooldown = POUNCE_COOLDOWN;
   if (catState.onGround) { catState.vy = POUNCE_HOP; catState.onGround = false; }
   setPounceHud();
-});
+}
 // called from updateCat after the speed cap: during a lunge, override the velocity (exceeding the cap);
 // updateCat's normal axis-by-axis movement then handles obstacle collisions
 function pounceBoost(dt, sp) {
@@ -1180,6 +1191,7 @@ function pounceBoost(dt, sp) {
   catState.vx = pounceDirX * POUNCE_SPEED; catState.vz = pounceDirZ * POUNCE_SPEED;
   return POUNCE_SPEED;
 }
+
 // ===== touch controls =====
 // phones/tablets: virtual joystick (bottom-left), Jump (bottom-right), pause (top-center).
 // Only shown on touch devices while playing; drives the same `keys` object as the keyboard.
@@ -1194,6 +1206,7 @@ function pounceBoost(dt, sp) {
     #tKnob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.55); pointer-events: none; }
     #tJump { right: max(24px, env(safe-area-inset-right)); bottom: max(36px, env(safe-area-inset-bottom)); width: 92px; height: 92px; border-radius: 50%; background: rgba(255,179,64,.75); color: #222; font: 700 20px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
     #tJump.down { background: rgba(255,210,122,.95); }
+    #tPounce { right: max(120px, calc(env(safe-area-inset-right) + 96px)); bottom: max(130px, env(safe-area-inset-bottom)); width: 70px; height: 70px; border-radius: 50%; background: rgba(255,255,255,.3); color: #222; font: 700 15px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
     #tPause { top: 10px; left: 50%; width: 44px; height: 44px; margin-left: -22px; border-radius: 50%; background: rgba(20,24,32,.6); color: #fff; font: 700 18px system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
     canvas { touch-action: none; }
     @media (max-width: 420px) {
@@ -1206,7 +1219,7 @@ function pounceBoost(dt, sp) {
   document.head.appendChild(css);
   const ui = document.createElement('div');
   ui.id = 'touchUI'; ui.className = 'hidden';
-  ui.innerHTML = '<div id="tStick"><div id="tKnob"></div></div><div id="tJump">Jump</div><div id="tPause">&#10074;&#10074;</div>';
+  ui.innerHTML = '<div id="tStick"><div id="tKnob"></div></div><div id="tJump">Jump</div><div id="tPounce">Pounce</div><div id="tPause">&#10074;&#10074;</div>';
   document.body.appendChild(ui);
   const stick = ui.querySelector('#tStick'), knob = ui.querySelector('#tKnob');
   const jumpBtn = ui.querySelector('#tJump'), pauseBtn = ui.querySelector('#tPause');
@@ -1247,6 +1260,11 @@ function pounceBoost(dt, sp) {
   for (const t of ['pointerup', 'pointercancel', 'pointerleave'])
     jumpBtn.addEventListener(t, () => jumpBtn.classList.remove('down'));
 
+  // same as Shift
+  const pounceBtn = ui.querySelector('#tPounce');
+  pounceBtn.addEventListener('pointerdown', e => { e.preventDefault(); tryPounce(); });
+  pounceEl.textContent = 'Pounce';
+
   // same as Escape
   pauseBtn.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'playing') pauseGame(); });
 
@@ -1269,6 +1287,7 @@ function pounceBoost(dt, sp) {
     requestAnimationFrame(watch);
   })();
 })();
+
 // ===== mice hide behind obstacles =====
 // A fleeing mouse sometimes runs to the far side of a nearby obstacle and
 // huddles against it. It stays while the obstacle blocks the cat's line of
@@ -1348,11 +1367,21 @@ function mouseHide(m, d, dt) {
   // toward it, sliding around anything in the way
   if (Math.hypot(cx - m.hideX, cz - m.hideZ) < 1.5) return bolt();
   const want = Math.atan2(tx, tz), probe = Math.min(0.3, dist);
-  for (let k = 0; k <= 8; k++) {
-    const a = want + m.hideSide * (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.4;
-    if (!mouseBlocked(p.x + Math.sin(a) * probe, p.z + Math.cos(a) * probe)) { m.dir = a; break; }
+  // commit to one side (hideSide) when sliding around the obstacle, so the
+  // mouse doesn't flip left/right every frame; only switch if that side is blocked
+  let found = false;
+  for (const side of [m.hideSide, -m.hideSide]) {
+    for (let k = 0; k <= 8 && !found; k++) {
+      const a = want + side * k * 0.4;
+      const st = Math.min(6 * dt, dist);    // the step actually taken this frame must be clear too
+      if (!mouseBlocked(p.x + Math.sin(a) * probe, p.z + Math.cos(a) * probe) &&
+          !mouseBlocked(p.x + Math.sin(a) * st, p.z + Math.cos(a) * st)) { m.dir = a; found = true; }
+    }
+    if (found) { m.hideSide = side; break; }
   }
   return Math.min(6, dist / Math.max(dt, 1e-4));    // don't overshoot into the obstacle
+}
+
 // ===== more cats and levels =====
 // These are function declarations (hoisted) because LEVEL_BUILDERS and the menu
 // previews use them before this part of the script runs.
