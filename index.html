@@ -944,6 +944,70 @@ function updatePaw(dt) {
   pawRig.quaternion.copy(camera.quaternion);
 }
 
+// ===== minimap =====
+// In first person you can't see behind you, so a small north-up map of the
+// arena sits in the bottom-left corner: obstacles, mice and the cat.
+const MINIMAP_SIZE = 150;
+const minimapCanvas = document.createElement('canvas');
+minimapCanvas.style.cssText = 'position:fixed;left:12px;bottom:12px;width:' + MINIMAP_SIZE + 'px;height:' +
+  MINIMAP_SIZE + 'px;pointer-events:none;display:none;';
+document.body.appendChild(minimapCanvas);
+const minimapCtx = minimapCanvas.getContext('2d');
+let minimapDpr = 0;
+function minimapColor(obj, fallback) {
+  // first mesh's material color (the mouse body is the first child)
+  let c = null;
+  obj.traverse(o => { if (!c && o.isMesh && o.material && o.material.color) c = o.material.color; });
+  return '#' + (c ? c.getHexString() : fallback);
+}
+function updateMinimap() {
+  const show = viewMode === 'first' && (state === 'playing' || state === 'paused');
+  minimapCanvas.style.display = show ? 'block' : 'none';
+  if (!show) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (dpr !== minimapDpr) {
+    minimapDpr = dpr;
+    minimapCanvas.width = Math.round(MINIMAP_SIZE * dpr);
+    minimapCanvas.height = Math.round(MINIMAP_SIZE * dpr);
+  }
+  const g = minimapCtx, S = MINIMAP_SIZE, pad = 10;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, S, S);
+  // dark rounded background
+  g.fillStyle = 'rgba(20, 24, 32, 0.6)';
+  g.beginPath();
+  const r = 12;
+  g.moveTo(r, 0); g.arcTo(S, 0, S, S, r); g.arcTo(S, S, 0, S, r); g.arcTo(0, S, 0, 0, r); g.arcTo(0, 0, S, 0, r);
+  g.closePath(); g.fill();
+  // world -> map: +x right, +z down, north fixed
+  const k = (S - pad * 2) / (ARENA * 2);
+  const mx = x => pad + (x + ARENA) * k, mz = z => pad + (z + ARENA) * k;
+  g.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+  g.lineWidth = 1.5;
+  g.strokeRect(pad, pad, S - pad * 2, S - pad * 2);
+  g.fillStyle = 'rgba(210, 210, 210, 0.75)';
+  for (const o of obstacles) g.fillRect(mx(o.x - o.w / 2), mz(o.z - o.d / 2), o.w * k, o.d * k);
+  for (const m of mice) {
+    if (!m.mesh.visible) continue;
+    g.fillStyle = minimapColor(m.mesh, '9a9a9a');
+    g.beginPath();
+    g.arc(mx(m.mesh.position.x), mz(m.mesh.position.z), 3, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(0, 0, 0, 0.6)'; g.lineWidth = 1; g.stroke();
+  }
+  // cat: triangle pointing along catHeading (forward is (sin h, cos h) in x,z)
+  const p = cat.root.position, cx = mx(p.x), cz = mz(p.z);
+  const fx = Math.sin(catHeading), fz = Math.cos(catHeading);
+  const L = 7, W = 4.5;
+  g.fillStyle = '#' + new THREE.Color(CATS[catDef].fur).getHexString();
+  g.strokeStyle = '#fff'; g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(cx + fx * L, cz + fz * L);
+  g.lineTo(cx - fx * L * 0.6 + fz * W, cz - fz * L * 0.6 - fx * W);
+  g.lineTo(cx - fx * L * 0.6 - fz * W, cz - fz * L * 0.6 + fx * W);
+  g.closePath(); g.fill(); g.stroke();
+}
+
 // ================= loop =================
 let last = performance.now(), clock = 0;
 function frame(now) {
@@ -966,6 +1030,7 @@ function frame(now) {
   }
   // paused: timer, cat and mice all stay frozen
   updateCamera();
+  updateMinimap();
   updatePaw(dt);
   renderer.render(scene, camera);
   if (paw.visible) {
