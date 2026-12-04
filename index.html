@@ -6,7 +6,21 @@
 <title>Cat Chase</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2b1f; font-family: system-ui, sans-serif; }
-  #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 20px; color: #fff; font-size: 26px; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,.7); pointer-events: none; }
+  #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 16px; color: #fff; font-size: 24px; font-weight: 800; pointer-events: none; }
+  .pill { display: flex; align-items: center; gap: 8px; background: rgba(20, 24, 32, .72); border: 2px solid rgba(255,255,255,.14); border-radius: 999px; padding: 5px 16px 5px 8px; box-shadow: 0 4px 14px rgba(0,0,0,.3); font-variant-numeric: tabular-nums; }
+  .pill svg { width: 30px; height: 30px; flex: none; }
+  .pill .label { font-size: 13px; font-weight: 700; color: #ffd27a; text-transform: uppercase; letter-spacing: .08em; }
+  #timePill.low { background: rgba(200, 40, 40, .85); border-color: #ff9a9a; animation: lowPulse 1s ease-in-out infinite; }
+  #timePill.low .label { color: #fff; }
+  @keyframes lowPulse { 50% { transform: scale(1.08); } }
+  @media (max-width: 360px) { .pill .label { display: none; } #hud { font-size: 20px; } }
+  #countdown { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; color: #fff; font-size: 140px; font-weight: 900; -webkit-text-stroke: 4px #222; text-shadow: 0 8px 24px rgba(0,0,0,.5); opacity: 0; z-index: 6; }
+  #countdown.pop { animation: countPop .9s ease-out forwards; }
+  #countdown.go { color: #ffb340; }
+  @keyframes countPop { 0% { opacity: 0; transform: scale(2.2); } 15% { opacity: 1; transform: scale(1); } 70% { opacity: 1; transform: scale(.95); } 100% { opacity: 0; transform: scale(.7); } }
+  .logo { display: flex; align-items: center; justify-content: center; gap: 12px; }
+  .logo svg { width: 58px; height: 58px; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
+  .logo span { background: linear-gradient(180deg, #ffd27a 0%, #ff9a2e 100%); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 900; letter-spacing: .02em; filter: drop-shadow(0 3px 0 #7a3a08); }
   .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
   .panel { background: rgba(20, 24, 32, .82); color: #fff; border-radius: 16px; padding: 24px 28px; text-align: center; max-width: 640px; width: 100%; box-shadow: 0 10px 40px rgba(0,0,0,.4); }
   .panel h1 { font-size: 44px; margin: 0 0 8px; }
@@ -28,14 +42,21 @@
   .hint { color: #c9cfdb; font-size: 15px !important; }
   .hidden { display: none !important; }
   .best { color: #ffd27a; font-weight: 700; }
+  .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 20; }
+  .confetti i { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 2px; animation: confettiFall 2.5s cubic-bezier(.3,.6,.6,1) forwards; }
+  @keyframes confettiFall { to { transform: translate(var(--drift), 110vh) rotate(var(--spin)); } }
 </style>
 </head>
 <body>
-<div id="hud" class="hidden"><span id="score">Score: 0</span><span id="time">Time: 60</span></div>
+<div id="hud" class="hidden">
+  <div class="pill" id="scorePill"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 22 C2 26 6 30 10 27" stroke="#f2a0b0" stroke-width="2" fill="none" stroke-linecap="round"/><ellipse cx="16" cy="20" rx="10" ry="7" fill="#b8b8b8"/><circle cx="20" cy="11" r="5" fill="#b8b8b8"/><circle cx="20" cy="11" r="3" fill="#f2a0b0"/><circle cx="25" cy="19" r="1.4" fill="#111"/><circle cx="28.5" cy="21.5" r="1.6" fill="#f2a0b0"/></svg><span class="label" id="scoreLabel">Score</span><span id="score">0</span></div>
+  <div class="pill" id="timePill"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="11" fill="#fff" stroke="#ffb340" stroke-width="3"/><rect x="13" y="2" width="6" height="4" rx="1.5" fill="#ffb340"/><path d="M16 18 V11 M16 18 l5 3" stroke="#222" stroke-width="2.5" stroke-linecap="round"/></svg><span class="label">Time</span><span id="time">60</span></div>
+</div>
+<div id="countdown"></div>
 
 <div id="menu" class="screen">
   <div class="panel">
-    <h1>Cat Chase</h1>
+    <h1 class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 6 L26 20 H38 L54 6 L56 34 C56 50 45 58 32 58 C19 58 8 50 8 34 Z" fill="#f08a24" stroke="#7a3a08" stroke-width="3" stroke-linejoin="round"/><path d="M14 14 L22 21 L15 26 Z M50 14 L42 21 L49 26 Z" fill="#f2a6b4"/><ellipse cx="23" cy="36" rx="4" ry="6" fill="#3a9a3a"/><ellipse cx="41" cy="36" rx="4" ry="6" fill="#3a9a3a"/><rect x="22" y="32" width="2" height="8" rx="1" fill="#111"/><rect x="40" y="32" width="2" height="8" rx="1" fill="#111"/><path d="M29 44 h6 l-3 3 z" fill="#e86a7a"/><path d="M32 47 q-4 4 -8 2 M32 47 q4 4 8 2" stroke="#7a3a08" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 42 h14 M4 48 l14 -3 M60 42 h-14 M60 48 l-14 -3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg><span>Cat Chase</span></h1>
     <p id="menuSub">Catch as many mice as you can in 60 seconds.</p>
     <h2>Mode</h2>
     <div class="choices" id="modeChoices"></div>
@@ -109,11 +130,17 @@ const CATCH_DIST = 1.3;
 // and how high a ledge it can walk up without jumping (stairs)
 const CAT_HEIGHT = 1.45, STEP_UP = 0.4;
 
+// fur = main coat, accent = markings. muzzle/belly/paw/ear/tail pick which color each part uses
+// (belly: null = no lighter belly patch), stripes: tabby stripe color or null
 const CATS = {
-  ginger:  { name: 'Ginger',  fur: 0xf08a24, accent: 0xb85a12, eye: 0x3a9a3a, nose: 0xe86a7a },
-  shadow:  { name: 'Shadow',  fur: 0x2a2a30, accent: 0x15151a, eye: 0xf5d020, nose: 0x553333 },
-  siamese: { name: 'Siamese', fur: 0xf3e6cc, accent: 0x5a3d2b, eye: 0x3a7fd8, nose: 0x3a2a20 },
-  smokey:  { name: 'Smokey',  fur: 0x8a9099, accent: 0xf4f4f0, eye: 0xe07a1f, nose: 0xf0a0b0 },
+  ginger:  { name: 'Ginger',  fur: 0xf08a24, accent: 0xb85a12, eye: 0x3a9a3a, nose: 0xe86a7a,
+             muzzle: 0xfbe1c0, belly: 0xfbe1c0, paw: 0xfbe1c0, ear: 0xf08a24, tail: 0xf08a24, stripes: 0xb85a12 },
+  shadow:  { name: 'Shadow',  fur: 0x2a2a30, accent: 0x15151a, eye: 0xf5d020, nose: 0x553333,
+             muzzle: 0x34343c, belly: null, paw: 0x2a2a30, ear: 0x2a2a30, tail: 0x2a2a30, stripes: null },
+  siamese: { name: 'Siamese', fur: 0xf3e6cc, accent: 0x5a3d2b, eye: 0x3a7fd8, nose: 0x3a2a20,
+             muzzle: 0x5a3d2b, belly: null, paw: 0x5a3d2b, ear: 0x5a3d2b, tail: 0x5a3d2b, stripes: null, leg: 0x8a6a52 },
+  smokey:  { name: 'Smokey',  fur: 0x8a9099, accent: 0xf4f4f0, eye: 0xe07a1f, nose: 0xf0a0b0,
+             muzzle: 0xf4f4f0, belly: 0xf4f4f0, paw: 0xf4f4f0, ear: 0x8a9099, tail: 0x8a9099, stripes: 0x6c727b },
 };
 const LEVELS = {
   beach:  { name: 'Beach',        swatch: ['#e8d39a', '#3a9ad9', '#58a84a'] },
@@ -127,6 +154,7 @@ const LEVELS = {
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;      // softer shadow edges
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -158,10 +186,12 @@ sun.position.set(10, 25, 10);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22 });
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;   // no shadow speckles on flat surfaces
 scene.add(sun);
 
 // ================= helpers =================
-const mat = c => new THREE.MeshLambertMaterial({ color: c });
+// MeshStandardMaterial reacts to light more realistically than Lambert (soft highlights)
+const mat = (c, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: 0 });
 function box(w, h, d, color, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
   m.position.set(x, y, z);
@@ -184,47 +214,110 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // ================= cat model =================
+// Built from rounded shapes (stretched spheres, cylinders, cones).
+// Origin is on the floor; the cat faces +z.
+function blob(r, color, x, y, z, sx = 1, sy = 1, sz = 1, rough = 0.85) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(color, rough));
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
 function makeCat(def) {
   const root = new THREE.Group();          // sits on the floor, turns to face movement
   const body = new THREE.Group();          // bobs while running
   root.add(body);
-  const fur = def.fur, acc = def.accent;
+  const fur = def.fur;
 
-  body.add(box(0.9, 0.7, 1.6, fur, 0, 0.8, 0));
-  // stripes
-  for (const z of [-0.45, 0, 0.45]) body.add(box(0.94, 0.12, 0.14, acc, 0, 1.12, z));
+  // torso: a stretched sphere, plus a chest that joins it to the head
+  body.add(blob(1, fur, 0, 0.82, -0.02, 0.44, 0.38, 0.8));
+  body.add(blob(0.32, fur, 0, 0.98, 0.55, 1.1, 1, 1));
+  if (def.belly) {
+    body.add(blob(0.3, def.belly, 0, 0.86, 0.72, 0.95, 1.05, 0.6));     // chest patch
+    body.add(blob(1, def.belly, 0, 0.62, 0.05, 0.3, 0.2, 0.6));         // belly
+  }
+  if (def.stripes) {
+    // tabby stripes: half rings that wrap over the back
+    for (const [z, k] of [[-0.45, 0.86], [-0.15, 0.98], [0.15, 0.98]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 6, 18, Math.PI), mat(def.stripes));
+      ring.scale.set(0.45 * k, 0.39 * k, 0.4);
+      ring.position.set(0, 0.82, z);
+      body.add(ring);
+    }
+  }
 
+  // ---- head ----
   const head = new THREE.Group();
-  head.position.set(0, 1.25, 0.95);
-  head.add(box(0.8, 0.7, 0.7, fur));
-  head.add(box(0.42, 0.26, 0.15, acc, 0, -0.14, 0.38));          // muzzle
-  head.add(box(0.12, 0.08, 0.05, def.nose, 0, -0.04, 0.47));     // nose
+  head.position.set(0, 1.3, 0.95);
+  head.add(blob(0.4, fur, 0, 0, 0, 1.08, 0.92, 0.95));
+  for (const s of [-1, 1]) head.add(blob(0.19, fur, 0.18 * s, -0.12, 0.18, 1.1, 0.9, 1));   // cheek fluff
+  head.add(blob(0.15, def.muzzle, 0, -0.13, 0.32, 1.35, 0.8, 1));                       // muzzle
+  head.add(blob(0.05, def.nose, 0, -0.05, 0.44, 1.3, 0.8, 0.8, 0.5));                    // nose
+  if (def.stripes) head.add(blob(0.1, def.stripes, 0, 0.3, 0.12, 1.4, 0.35, 1.3));        // forehead mark
+
+  const eyes = [], ears = [];
   for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.38, 4), mat(acc));
-    ear.position.set(0.25 * s, 0.5, 0); ear.rotation.y = Math.PI / 4;
-    ear.castShadow = true;
+    // ear: a cone with a pink inside; the group lets it twitch
+    const ear = new THREE.Group();
+    ear.position.set(0.22 * s, 0.3, -0.02);
+    ear.rotation.z = -0.28 * s;
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 10), mat(def.ear));
+    outer.position.y = 0.12; outer.scale.z = 0.6; outer.castShadow = true;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 10), mat(0xf2a6b4));
+    inner.position.set(0, 0.1, 0.05); inner.scale.z = 0.4;
+    ear.add(outer, inner);
     head.add(ear);
-    head.add(box(0.13, 0.13, 0.05, def.eye, 0.18 * s, 0.08, 0.36));
-    head.add(box(0.05, 0.11, 0.06, 0x000000, 0.18 * s, 0.08, 0.37));
+    ears.push(ear);
+
+    // eye: colored ball, slit pupil and a white glint; scaling the group flat = a blink
+    const eye = new THREE.Group();
+    eye.position.set(0.16 * s, 0.05, 0.32);
+    eye.add(blob(0.09, def.eye, 0, 0, 0, 1, 1.1, 0.55, 0.2));
+    eye.add(blob(0.022, 0x050505, 0, 0, 0.045, 1, 3.4, 0.5, 0.2));
+    eye.add(blob(0.018, 0xffffff, 0.025 * s, 0.035, 0.05, 1, 1, 0.5, 0.2));
+    head.add(eye);
+    eyes.push(eye);
+
+    // whiskers: three thin rods fanning out from each side of the muzzle
+    for (const a of [-0.18, 0, 0.18]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.012, 0.012), mat(0xf6f2ea, 0.5));
+      w.position.set(0.3 * s, -0.13 + a * 0.25, 0.36);
+      w.rotation.set(0, -0.35 * s, a * s);
+      head.add(w);
+    }
   }
   body.add(head);
 
+  // ---- tail: a chain of short pieces so it can curve and swish ----
   const tail = new THREE.Group();
-  tail.position.set(0, 1.0, -0.8);
-  const tailMesh = cyl(0.07, 0.1, 1.1, acc, 0, 0.55, 0);
-  tail.add(tailMesh);
+  tail.position.set(0, 0.95, -0.75);
+  const tailSegs = [];
+  let parent = tail;
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Group();
+    seg.position.y = i === 0 ? 0 : 0.2;
+    const r = 0.085 - i * 0.006;
+    const color = i === 5 && def.stripes ? def.stripes : def.tail;
+    const piece = cyl(r, r + 0.006, 0.22, color, 0, 0.1, 0, 10);
+    seg.add(piece);
+    seg.add(blob(r, color, 0, 0.2, 0));        // round joint, hides the gaps when it bends
+    parent.add(seg);
+    tailSegs.push(seg);
+    parent = seg;
+  }
   body.add(tail);
 
+  // ---- legs ----
   const legs = [];
-  for (const [x, z, phase] of [[-0.3, 0.6, 0], [0.3, 0.6, Math.PI], [-0.3, -0.6, Math.PI], [0.3, -0.6, 0]]) {
+  for (const [x, z, phase] of [[-0.24, 0.55, 0], [0.24, 0.55, Math.PI], [-0.24, -0.55, Math.PI], [0.24, -0.55, 0]]) {
     const hip = new THREE.Group();
-    hip.position.set(x, 0.5, z);
-    hip.add(box(0.22, 0.5, 0.22, fur, 0, -0.25, 0));
-    hip.add(box(0.24, 0.1, 0.28, acc, 0, -0.47, 0.03));          // paw
+    hip.position.set(x, 0.55, z);
+    hip.add(cyl(0.115, 0.095, 0.48, def.leg || fur, 0, -0.24, 0, 10));
+    hip.add(blob(0.12, def.paw, 0, -0.49, 0.04, 1, 0.6, 1.25));            // paw
     body.add(hip);
     legs.push({ hip, phase, front: z > 0 });
   }
-  return { root, body, head, tail, legs, step: 0, t: 0 };
+  return { root, body, head, tail, tailSegs, eyes, ears, legs, step: 0, t: 0,
+           blinkIn: rand(1, 4), blink: 0, twitchIn: rand(2, 6), twitch: 0, twitchSide: 0 };
 }
 
 // animate legs / tail / body depending on what the cat is doing
@@ -245,24 +338,194 @@ function animateCat(c, dt, speed, airborne) {
   // tail: lazy sway when idle, streams out behind when running/jumping
   const tailUp = airborne ? -1.6 : -0.5 - run * 0.8;
   c.tail.rotation.x += (tailUp - c.tail.rotation.x) * ease;
-  c.tail.rotation.z = Math.sin(c.t * (2 + run * 6)) * (0.35 - run * 0.15);
+  c.tail.rotation.z = Math.sin(c.t * (2 + run * 6)) * (0.2 - run * 0.1);
+  // each tail piece follows the one before it a moment later, so a wave runs down the tail;
+  // at rest the tip curls forward like a question mark
+  const curl = (1 - run) * (airborne ? 0 : 1);
+  c.tailSegs.forEach((seg, i) => {
+    if (i === 0) return;
+    seg.rotation.z = Math.sin(c.t * (2.2 + run * 6) - i * 0.7) * (0.12 + 0.05 * i) * (1 - run * 0.5);
+    seg.rotation.x = (i >= 3 ? 0.35 * curl : 0.08 * curl) - run * 0.05;
+  });
   // head bobs slightly
   c.head.rotation.x = Math.sin(c.step * 2) * 0.05 * run + Math.sin(c.t * 1.5) * 0.03;
+  // blink every few seconds
+  c.blinkIn -= dt;
+  if (c.blinkIn <= 0) { c.blink = 0.16; c.blinkIn = rand(2, 5); }
+  if (c.blink > 0) c.blink -= dt;
+  const lid = c.blink > 0 ? 0.12 : 1;
+  for (const e of c.eyes) e.scale.y = lid;
+  // an ear flicks now and then
+  c.twitchIn -= dt;
+  if (c.twitchIn <= 0) { c.twitch = 0.25; c.twitchSide = Math.random() < 0.5 ? 0 : 1; c.twitchIn = rand(2.5, 7); }
+  if (c.twitch > 0) c.twitch -= dt;
+  c.ears.forEach((ear, i) => {
+    ear.rotation.x = i === c.twitchSide && c.twitch > 0 ? Math.sin(c.twitch * 40) * 0.35 : 0;
+  });
 }
 
 // ================= mouse model =================
+// children[0] is the body: setMouseKind recolors its material, and the head shares it.
 function makeMouse() {
   const g = new THREE.Group();
   const b = sphere(0.35, 0x9a9a9a, 0, 0.3, 0); b.scale.set(1, 0.8, 1.4); g.add(b);
+  const fur = b.material;
+  fur.roughness = 0.9;
+  const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+  const pink = mat(0xf2a0b0, 0.7), dark = mat(0x111111, 0.15);
+  // head and pointy snout (same material as the body, so golden mice are golden all over)
+  part(new THREE.SphereGeometry(0.22, 16, 12), fur, 0, 0.38, 0.4).scale.set(1, 0.95, 1.1);
+  const snout = part(new THREE.ConeGeometry(0.13, 0.26, 14), fur, 0, 0.33, 0.62);
+  snout.rotation.x = Math.PI / 2;
+  part(new THREE.SphereGeometry(0.045, 10, 8), pink, 0, 0.33, 0.76);                   // nose
+  const ears = [];
   for (const s of [-1, 1]) {
-    g.add(sphere(0.13, 0xf2a0b0, 0.17 * s, 0.6, 0.3));
-    g.add(sphere(0.04, 0x111111, 0.12 * s, 0.4, 0.52));
+    const ear = new THREE.Group();
+    ear.position.set(0.15 * s, 0.6, 0.34);
+    ear.rotation.z = -0.35 * s;
+    const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 18), fur);
+    outer.rotation.x = Math.PI / 2; outer.castShadow = true;
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 18), pink);
+    inner.rotation.x = Math.PI / 2; inner.position.z = 0.015;
+    ear.add(outer, inner);
+    g.add(ear); ears.push(ear);
+    part(new THREE.SphereGeometry(0.045, 10, 8), dark, 0.1 * s, 0.44, 0.55);           // eye
+    part(new THREE.SphereGeometry(0.014, 6, 4), mat(0xffffff), 0.11 * s, 0.46, 0.59);  // glint
+    for (const a of [-0.12, 0.12]) {                                                     // whiskers
+      const w = part(new THREE.BoxGeometry(0.28, 0.008, 0.008), mat(0x444444), 0.13 * s, 0.34 + a * 0.3, 0.66);
+      w.rotation.set(0, -0.3 * s, a * s); w.castShadow = false;
+    }
   }
-  g.add(sphere(0.05, 0xf2a0b0, 0, 0.3, 0.6));
-  const tail = cyl(0.03, 0.03, 0.8, 0xf2a0b0, 0, 0.25, -0.8);
-  tail.rotation.x = Math.PI / 2;
+  // four little feet that patter when it runs
+  const feet = [];
+  for (const [x, z] of [[-0.15, 0.25], [0.15, 0.25], [-0.15, -0.25], [0.15, -0.25]]) {
+    const f = part(new THREE.SphereGeometry(0.06, 8, 6), pink, x, 0.05, z);
+    f.scale.set(1, 0.6, 1.4);
+    feet.push({ f, z });
+  }
+  // tail: a chain of thin pieces that swish side to side
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.22, -0.45);
+  tail.rotation.x = -Math.PI / 2 - 0.25;        // point backwards, slightly up
   g.add(tail);
+  const tailSegs = [];
+  let parent = tail;
+  for (let i = 0; i < 5; i++) {
+    const seg = new THREE.Group();
+    seg.position.y = i === 0 ? 0 : 0.18;
+    const piece = cyl(0.028 - i * 0.004, 0.032 - i * 0.004, 0.19, 0xf2a0b0, 0, 0.09, 0, 6);
+    piece.material = pink;
+    seg.add(piece);
+    parent.add(seg); tailSegs.push(seg); parent = seg;
+  }
+  g.userData = { ears, feet, tailSegs, body: b };
   return g;
+}
+
+// scurry animation: body bob and squash, pattering feet, swishing tail, twitching ears
+function animateMouse(m, dt, speed) {
+  const u = m.mesh.userData, t = (m.t = (m.t || 0) + dt);
+  m.legT += dt * speed * 4;
+  const run = Math.min(1, speed / 6);
+  u.body.position.y = 0.3 + Math.abs(Math.sin(m.legT)) * 0.05;
+  u.body.scale.set(1, 0.8 - Math.abs(Math.sin(m.legT)) * 0.06 * run, 1.4 + Math.abs(Math.sin(m.legT)) * 0.08 * run);
+  u.feet.forEach(({ f, z }, i) => { f.position.z = z + Math.sin(m.legT * 2 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI / 2 : 0)) * 0.08 * run; });
+  u.tailSegs.forEach((seg, i) => { seg.rotation.z = Math.sin(t * (4 + run * 10) - i * 0.8) * (0.15 + run * 0.15); });
+  const flick = Math.sin(t * 3 + (m.dir || 0)) > 0.97 ? 0.3 : 0;
+  u.ears.forEach((e, i) => { e.rotation.x = -run * 0.5 + (i ? flick : 0); });
+  // golden mice glow and give off sparkles
+  if (m.kind === 'golden' && m.mesh.visible) {
+    const glow = 0.55 + 0.45 * Math.sin(t * 6);
+    u.body.material.emissive.setRGB(0.45 * glow, 0.3 * glow, 0);
+    m.sparkleIn = (m.sparkleIn || 0) - dt;
+    if (m.sparkleIn <= 0) {
+      m.sparkleIn = 0.12;
+      const p = m.mesh.position;
+      fx.spawn(p.x + rand(-0.35, 0.35), p.y + rand(0.3, 0.8), p.z + rand(-0.35, 0.35),
+               { color: Math.random() < 0.5 ? 0xffffff : 0xffe066, size: 0.09, life: 0.6, vy: 0.8, spread: 0.3, gravity: 0, star: true });
+    }
+  }
+}
+
+// ================= effects =================
+// Small particles: dust puffs, catch sparkles, pounce streaks, golden mouse glitter.
+// Each particle is a tiny mesh that moves, shrinks or grows, and fades out.
+const fx = (() => {
+  const group = new THREE.Group();
+  scene.add(group);
+  const ball = new THREE.SphereGeometry(1, 8, 6), star = new THREE.OctahedronGeometry(1, 0);
+  const live = [], spare = [];
+  function spawn(x, y, z, o) {
+    if (live.length > 350) return;
+    let p = spare.pop();
+    if (!p) {
+      p = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+      p.v = new THREE.Vector3();
+    }
+    p.geometry = o.star ? star : ball;
+    p.material.color.setHex(o.color);
+    p.position.set(x, y, z);
+    const sp = o.spread || 0;
+    p.v.set((o.vx || 0) + rand(-sp, sp), (o.vy || 0) + rand(-sp, sp) * 0.5, (o.vz || 0) + rand(-sp, sp));
+    p.life = p.max = o.life || 0.6;
+    p.size = o.size || 0.15; p.grow = o.grow || 0; p.alpha = o.alpha || 1;
+    p.gravity = o.gravity === undefined ? 6 : o.gravity; p.drag = o.drag || 0;
+    p.spin = o.star ? rand(-8, 8) : 0;
+    group.add(p); live.push(p);
+  }
+  // n particles flying outward in all directions at `speed`
+  function burst(x, y, z, n, speed, o) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, Math.PI * 2), up = rand(0.2, 1);
+      spawn(x, y, z, Object.assign({}, o, { vx: Math.cos(a) * speed * (1 - up * 0.5), vy: speed * up * (o.up || 1), vz: Math.sin(a) * speed * (1 - up * 0.5) }));
+    }
+  }
+  function update(dt) {
+    for (let i = live.length - 1; i >= 0; i--) {
+      const p = live[i];
+      p.life -= dt;
+      if (p.life <= 0) { group.remove(p); live.splice(i, 1); spare.push(p); continue; }
+      const k = p.life / p.max;                       // 1 when born, 0 when gone
+      p.v.y -= p.gravity * dt;
+      if (p.drag) p.v.multiplyScalar(Math.exp(-p.drag * dt));
+      p.position.addScaledVector(p.v, dt);
+      p.scale.setScalar(p.size * (p.grow ? 1 + (1 - k) * p.grow : 0.4 + 0.6 * k));
+      p.material.opacity = p.alpha * Math.min(1, k * 2);
+      if (p.spin) { p.rotation.y += p.spin * dt; p.rotation.x += p.spin * 0.5 * dt; }
+    }
+  }
+  function clear() { while (live.length) { const p = live.pop(); group.remove(p); spare.push(p); } }
+  return { spawn, burst, update, clear };
+})();
+// dust color under the cat's paws on each map
+const LEVEL_DUST = { beach: 0xf0dca8, garden: 0xb89c6a, city: 0xc4c4c4, kitchen: 0xffffff, nightPark: 0x8a9a7a, house: 0xeae2d2 };
+function dustColor() { return LEVEL_DUST[currentLevel] || 0xdddddd; }
+function catchBurst(x, y, z, kind) {
+  const colors = kind === 'golden' ? [0xffd700, 0xfff2a0, 0xffffff] : kind === 'cheese' ? [0xffd84a, 0xffffff, 0xffb340] : [0xffffff, 0xffe066, 0x9fd8ff];
+  for (let i = 0; i < (kind === 'golden' ? 34 : 22); i++) {
+    const a = rand(0, Math.PI * 2), s = rand(2.5, 5.5);
+    fx.spawn(x, y, z, { color: colors[i % colors.length], star: true, size: rand(0.08, 0.16), life: rand(0.5, 0.9),
+                        vx: Math.cos(a) * s, vy: rand(2, 6), vz: Math.sin(a) * s, gravity: 9, drag: 2 });
+  }
+  fx.burst(x, y - 0.2, z, 6, 1.5, { color: dustColor(), size: 0.18, grow: 2, alpha: 0.5, life: 0.5, gravity: 0, drag: 3 });
+}
+// confetti over the end screen for a new best score
+function confetti() {
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  const colors = ['#ffb340', '#ffd27a', '#ff6b8a', '#6bd4ff', '#8dff8a', '#ffffff'];
+  for (let i = 0; i < 120; i++) {
+    const c = document.createElement('i');
+    c.style.left = rand(0, 100) + 'vw';
+    c.style.background = colors[i % colors.length];
+    c.style.animationDuration = rand(1.8, 3.2) + 's';
+    c.style.animationDelay = rand(0, 0.6) + 's';
+    c.style.setProperty('--drift', rand(-25, 25) + 'vw');
+    c.style.setProperty('--spin', rand(360, 1080) + 'deg');
+    box.appendChild(c);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 4200);
 }
 
 // ================= levels =================
@@ -608,8 +871,17 @@ function loadLevel(key) {
   obstacles = []; animated = []; levelRoof = null; currentLevel = key;
   scene.add(levelGroup);
   resetLevelLights();
+  const tint = LEVEL_SUN[key];
+  if (tint) { sun.color.setHex(tint[0]); sun.intensity = tint[1]; }
   LEVEL_BUILDERS[key]();
 }
+// sunlight color and strength for each level (Night Park and Kitchen set their own lights)
+const LEVEL_SUN = {
+  beach:  [0xffe2b8, 0.85],   // warm afternoon sun
+  garden: [0xfff4dc, 0.9],
+  city:   [0xe4ecff, 0.85],   // cool, slightly overcast
+  house:  [0xfff0d8, 0.85],
+};
 
 // ================= hide & seek maps =================
 // Indoor maps with more than one floor. Floors, walls, table tops and the roof
@@ -885,7 +1157,7 @@ window.addEventListener('keydown', e => {
     if (e.repeat) return;
     if (state === 'playing') { if (catState.onGround) { catState.vy = JUMP_SPEED; catState.onGround = false; } }
     else if (state === 'paused') resumeGame();
-    else startGame();
+    else if (state !== 'countdown') startGame();
   }
   if (e.code === 'Escape' && state === 'playing') pauseGame();
 });
@@ -1012,7 +1284,9 @@ function startGame() {
   resetPounce();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
-  state = 'playing';
+  fx.clear();
+  state = 'countdown'; countdownT = 3;
+  showCount(3);
 }
 const pausedEl = document.getElementById('paused');
 function pauseGame() {
@@ -1039,9 +1313,23 @@ function endGame(won) {
   recordBest();
   overEl.classList.remove('hidden');
 }
+const scoreLabelEl = document.getElementById('scoreLabel'), timePillEl = document.getElementById('timePill');
 function updateHud() {
-  scoreEl.textContent = gameMode === 'hide' ? 'Found: ' + found + ' / ' + HS_MICE : 'Score: ' + score;
-  timeEl.textContent = 'Time: ' + Math.ceil(timeLeft);
+  scoreLabelEl.textContent = gameMode === 'hide' ? 'Found' : 'Score';
+  scoreEl.textContent = gameMode === 'hide' ? found + ' / ' + HS_MICE : score;
+  timeEl.textContent = Math.ceil(timeLeft);
+  timePillEl.classList.toggle('low', state === 'playing' && timeLeft <= 10);   // red and pulsing near the end
+}
+// ---- 3-2-1-Go! before each round ----
+const countdownEl = document.getElementById('countdown');
+let countdownT = 0, countShown = null;
+function showCount(v) {
+  countShown = v;
+  countdownEl.textContent = v;
+  countdownEl.classList.toggle('go', typeof v !== 'number');
+  countdownEl.classList.remove('pop');
+  void countdownEl.offsetWidth;                // restart the animation
+  countdownEl.classList.add('pop');
 }
 
 // ================= update =================
@@ -1079,7 +1367,9 @@ function updateCat(dt) {
   if (!catBlocked(p.x, nz, catState.y, tol)) p.z = nz; else catState.vz = 0;
 
   // vertical: jump, fall, land on obstacle tops, bump heads on ceilings
+  const wasOnGround = catState.onGround;
   catState.vy -= GRAVITY * dt;
+  const fallV = catState.vy;
   const prevY = catState.y;
   catState.y += catState.vy * dt;
   const ceil = ceilingHeight(p.x, p.z, prevY);
@@ -1088,6 +1378,18 @@ function updateCat(dt) {
   if (catState.y <= g) { catState.y = g; catState.vy = 0; catState.onGround = true; }
   else catState.onGround = catState.y - g < 0.01;
   p.y = catState.y;
+
+  // dust: a puff ring when landing from a jump, little puffs behind the paws when running fast
+  if (catState.onGround && !wasOnGround && fallV < -5) {
+    fx.burst(p.x, p.y + 0.1, p.z, 10, 2.2, { color: dustColor(), size: 0.2, grow: 1.8, alpha: 0.55, life: 0.55, gravity: 0, drag: 4, up: 0.3 });
+  }
+  catState.dustT = (catState.dustT || 0) - dt;
+  if (viewMode === 'top' && catState.onGround && sp > 4 && catState.dustT <= 0) {
+    catState.dustT = 0.05;
+    const h = cat.root.rotation.y;
+    fx.spawn(p.x - Math.sin(h) * 0.7 + rand(-0.2, 0.2), p.y + 0.08, p.z - Math.cos(h) * 0.7 + rand(-0.2, 0.2),
+             { color: dustColor(), size: 0.14, grow: 1.6, alpha: 0.45, life: 0.45, vy: 0.6, spread: 0.4, gravity: 0, drag: 2 });
+  }
 
   if (viewMode === 'first') {
     cat.root.rotation.y = catHeading;
@@ -1123,8 +1425,7 @@ function updateMice(dt, catching) {
     if (p.x < -lim || p.x > lim) { p.x = clamp(p.x, -lim, lim); m.dir = -m.dir; }
     if (p.z < -lim || p.z > lim) { p.z = clamp(p.z, -lim, lim); m.dir = Math.PI - m.dir; }
     m.mesh.rotation.y = m.dir;
-    m.legT += dt * speed * 4;
-    m.mesh.children[0].position.y = 0.3 + Math.abs(Math.sin(m.legT)) * 0.05;
+    animateMouse(m, dt, speed);
 
     // caught when the cat touches it
     if (catching && d < CATCH_DIST) {
@@ -1132,6 +1433,7 @@ function updateMice(dt, catching) {
       score += pts; timeLeft += m.bonusTime || 0;
       updateHud();
       onCatchSound();
+      catchBurst(p.x, p.y + 0.4, p.z, m.kind);
       if (viewMode === 'first') swipePaw();
       if (viewMode === 'top') showCatchPopup(p.x, p.y + 0.5, p.z, '+' + pts + (m.bonusTime ? '  +' + m.bonusTime + 's' : ''));
       placeMouse(m);
@@ -1143,7 +1445,7 @@ function updateMice(dt, catching) {
 // In first person the camera sits at the cat's eyes and looks where it faces,
 // tilted slightly down so mice on the ground stay in view.
 function updateCamera() {
-  const fp = viewMode === 'first' && (state === 'playing' || state === 'paused');
+  const fp = viewMode === 'first' && (state === 'playing' || state === 'paused' || state === 'countdown');
   cat.root.visible = !fp;     // don't block the view with the cat's own body
   if (levelRoof) levelRoof.visible = fp;
   if (fp) {
@@ -1206,7 +1508,7 @@ function swipePaw() {
   pawT = 0;
 }
 function updatePaw(dt) {
-  const fp = viewMode === 'first' && (state === 'playing' || state === 'paused');
+  const fp = viewMode === 'first' && (state === 'playing' || state === 'paused' || state === 'countdown');
   if (!fp) { pawT = -1; paw.visible = false; return; }
   if (pawT < 0) { paw.visible = false; return; }
   if (state === 'playing') pawT += dt;
@@ -1289,7 +1591,7 @@ function recordBest() {
   if (gameMode === 'hide') return recordHsBest();
   const prev = getBest();
   const isNew = score > 0 && score > prev;
-  if (isNew) setBest(score);
+  if (isNew) { setBest(score); confetti(); }
   document.getElementById('overBest').textContent = isNew ? 'New best! ' + score : 'Best: ' + prev;
 }
 function hsBestKey() { return 'catchase.hsbest.' + hsMap + '.' + catDef; }
@@ -1302,6 +1604,7 @@ function recordHsBest() {
   if (found >= HS_MICE && (!prev || used < prev)) {
     try { localStorage.setItem(hsBestKey(), used.toFixed(1)); } catch (e) {}
     el.textContent = 'New record! ' + used.toFixed(1) + 's';
+    confetti();
   } else el.textContent = prev ? 'Fastest: ' + prev.toFixed(1) + 's' : 'Fastest: none yet';
 }
 function updateMenuBest() {
@@ -1322,7 +1625,7 @@ updateMenuBest();
 // recoloured and the cheese mesh shown/hidden, so the mouse is never rebuilt.
 const MOUSE_KINDS = {
   normal: { color: 0x9a9a9a, fleeMul: 1,   points: 1, bonusTime: 0, cheese: false },
-  golden: { color: 0xffc928, fleeMul: 1.4, points: 3, bonusTime: 0, cheese: false },
+  golden: { color: 0xf2b01e, fleeMul: 1.4, points: 3, bonusTime: 0, cheese: false },
   cheese: { color: 0x9a9a9a, fleeMul: 1,   points: 1, bonusTime: 5, cheese: true  },
 };
 function setMouseKind(m) {
@@ -1332,12 +1635,20 @@ function setMouseKind(m) {
   m.kind = kind; m.points = k.points; m.bonusTime = k.bonusTime; m.fleeMul = k.fleeMul;
   const body = m.mesh.children[0];
   body.material.color.setHex(k.color);
-  if (body.material.emissive) body.material.emissive.setHex(kind === 'golden' ? 0x5a3a00 : 0x000000);
+  body.material.emissive.setHex(kind === 'golden' ? 0x5a3a00 : 0x000000);
   if (!m.cheeseMesh) {
-    // a small wedge: a 3-sided cylinder lying on the mouse's back
-    const wedge = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 3), mat(0xffd84a));
-    wedge.position.set(0, 0.6, -0.05);
-    wedge.castShadow = true;
+    // a cheese wedge with holes, carried on the mouse's back
+    const wedge = new THREE.Group();
+    const cheese = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 3), mat(0xffd84a, 0.6));
+    cheese.castShadow = true;
+    wedge.add(cheese);
+    for (const [x, y, z, r] of [[0.05, 0.081, 0.02, 0.045], [-0.07, 0.081, -0.06, 0.03], [0.1, -0.02, 0.11, 0.035]]) {
+      const hole = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), mat(0xd9a400, 0.8));
+      hole.position.set(x, y, z); hole.scale.y = 0.4;
+      wedge.add(hole);
+    }
+    wedge.position.set(0, 0.62, -0.08);
+    wedge.rotation.y = 0.5;
     m.mesh.add(wedge);
     m.cheeseMesh = wedge;
   }
@@ -1376,7 +1687,7 @@ function showCatchPopup(worldX, worldY, worldZ, text) {
 // arena sits in the bottom-left corner: obstacles, mice and the cat.
 const MINIMAP_SIZE = 150;
 const minimapCanvas = document.createElement('canvas');
-minimapCanvas.style.cssText = 'position:fixed;left:12px;top:56px;width:' + MINIMAP_SIZE + 'px;height:' +
+minimapCanvas.style.cssText = 'position:fixed;left:16px;top:68px;width:' + MINIMAP_SIZE + 'px;height:' +
   MINIMAP_SIZE + 'px;pointer-events:none;display:none;';
 document.body.appendChild(minimapCanvas);
 const minimapCtx = minimapCanvas.getContext('2d');
@@ -1388,7 +1699,7 @@ function minimapColor(obj, fallback) {
   return '#' + (c ? c.getHexString() : fallback);
 }
 function updateMinimap() {
-  const show = viewMode === 'first' && gameMode !== 'hide' && (state === 'playing' || state === 'paused');
+  const show = viewMode === 'first' && gameMode !== 'hide' && (state === 'playing' || state === 'paused' || state === 'countdown');
   minimapCanvas.style.display = show ? 'block' : 'none';
   if (!show) return;
   const dpr = window.devicePixelRatio || 1;
@@ -1441,8 +1752,9 @@ const POUNCE_TIME = 0.25, POUNCE_SPEED = CAT_MAX_SPEED * 2, POUNCE_HOP = 4, POUN
 let pounceTimer = 0, pounceCooldown = 0, pounceDirX = 0, pounceDirZ = 0;
 const pounceEl = document.createElement('span');
 pounceEl.textContent = 'Pounce [Shift]';
-Object.assign(pounceEl.style, { position: 'fixed', top: '52px', right: '20px',
-  fontSize: '18px', transition: 'opacity .15s', opacity: '1', color: '#ffd27a' });
+pounceEl.className = 'pill';
+Object.assign(pounceEl.style, { position: 'fixed', top: '64px', right: '16px', padding: '4px 14px',
+  fontSize: '15px', transition: 'opacity .15s', opacity: '1', color: '#ffd27a' });
 hudEl.appendChild(pounceEl);   // lives in #hud, so it hides with it; fixed, so it doesn't shift #score/#time
 function setPounceHud() {
   const ready = pounceCooldown <= 0;
@@ -1469,6 +1781,13 @@ function pounceBoost(dt, sp) {
   if (pounceTimer <= 0) return sp;
   pounceTimer -= dt;
   catState.vx = pounceDirX * POUNCE_SPEED; catState.vz = pounceDirZ * POUNCE_SPEED;
+  // speed streak: fur-colored puffs and white lines left hanging in the air behind the cat
+  const cp = cat.root.position;
+  for (let i = 0; i < 3; i++) {
+    fx.spawn(cp.x + rand(-0.3, 0.3), cp.y + rand(0.5, 1.2), cp.z + rand(-0.3, 0.3),
+             { color: i ? CATS[catDef].fur : 0xffffff, size: i ? 0.22 : 0.1, grow: i ? 0.5 : 0, alpha: i ? 0.5 : 0.9,
+               life: 0.35, gravity: 0, vx: -pounceDirX * 2, vz: -pounceDirZ * 2 });
+  }
   return POUNCE_SPEED;
 }
 
@@ -1992,8 +2311,7 @@ function updateHsMice(dt) {
       }
     }
     m.mesh.rotation.y = m.dir;
-    m.legT += dt * speed * 4;
-    m.mesh.children[0].position.y = 0.3 + Math.abs(Math.sin(m.legT)) * 0.05;
+    animateMouse(m, dt, speed);
 
     // caught when the cat touches it (on top of a bed counts, mice under it are close enough)
     if (d < CATCH_DIST && Math.abs(catState.y - m.y) < 1.2) {
@@ -2001,6 +2319,7 @@ function updateHsMice(dt) {
       found++;
       updateHud();
       onCatchSound();
+      catchBurst(p.x, p.y + 0.4, p.z, 'normal');
       swipePaw();
       if (found >= HS_MICE) endGame(true);
     }
@@ -2050,6 +2369,13 @@ function frame(now) {
       if (timeLeft <= 0) { timeLeft = 0; updateHud(); endGame(false); }
       else updateHud();
     }
+  } else if (state === 'countdown') {
+    countdownT -= dt;
+    animateCat(cat, dt, 0, false);
+    if (gameMode !== 'hide') updateMice(dt, false);
+    const n = Math.ceil(countdownT);
+    if (countdownT <= 0) { state = 'playing'; showCount('Go!'); updateHud(); }
+    else if (n !== countShown) showCount(n);
   } else if (state === 'menu') {
     // idle preview: cat turns slowly so you can see it, mice wander
     cat.root.rotation.y += dt * 0.6;
@@ -2059,6 +2385,7 @@ function frame(now) {
     animateCat(cat, dt, 0, false);
   }
   // paused: timer, cat and mice all stay frozen
+  if (state !== 'paused') fx.update(dt);
   updateCamera();
   updateMinimap();
   updatePaw(dt);
