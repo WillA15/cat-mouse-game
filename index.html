@@ -330,17 +330,6 @@ function furTexture() {
   FUR_TEX.wrapS = FUR_TEX.wrapT = THREE.RepeatWrapping;
   return FUR_TEX;
 }
-const furMats = new Map();
-function furMat(color, repeat = 2) {
-  const key = color + ':' + repeat;
-  if (!furMats.has(key)) {
-    let map = furTexture();
-    if (repeat !== 2) { map = map.clone(); map.needsUpdate = true; }
-    map.repeat.set(repeat, repeat);
-    furMats.set(key, new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 0.0035, roughness: 0.92, metalness: 0 }));
-  }
-  return furMats.get(key);
-}
 const plainMats = new Map();
 function pmat(color, rough = 0.6, extra) {     // shared plain material (needed for merging)
   const key = color + ':' + rough + ':' + (extra ? JSON.stringify(extra) : '');
@@ -350,8 +339,7 @@ function pmat(color, rough = 0.6, extra) {     // shared plain material (needed 
 const hexCss = c => '#' + c.toString(16).padStart(6, '0');
 
 // ================= cat model =================
-// Smooth spun (lathe) body and legs, painted fur textures, and a detailed face.
-// Pieces that never move on their own are merged so the cat stays cheap to draw.
+// Built from rounded shapes (stretched spheres, cylinders, cones).
 // Origin is on the floor; the cat faces +z.
 function blob(r, color, x, y, z, sx = 1, sy = 1, sz = 1, rough = 0.85) {
   const material = typeof color === 'number' ? mat(color, rough) : color;
@@ -367,194 +355,82 @@ function tube(points, radius, material, seg = 12) {
   return new THREE.Mesh(new THREE.TubeGeometry(curve, seg, radius, 5, false), material);
 }
 
-// the body's own texture: fur strands, tabby stripes over the back, a pale belly
-const catTexCache = {};
-function catBodyTexture(def) {
-  if (catTexCache[def.name]) return catTexCache[def.name];
-  const tex = makeCanvasTexture(512, 256, (g, w, h) => {
-    g.fillStyle = hexCss(def.fur); g.fillRect(0, 0, w, h);
-    if (def.name === 'Siamese') {               // darker "points" shading toward the hips
-      const gr = g.createLinearGradient(0, h, 0, h * 0.45);
-      gr.addColorStop(0, 'rgba(120,85,60,.55)'); gr.addColorStop(1, 'rgba(120,85,60,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    }
-    if (def.belly) {                            // u = 0 / 1 is the underside: blend in the belly colour
-      for (const cx of [0, w]) {
-        const gr = g.createLinearGradient(cx, 0, cx === 0 ? w * 0.2 : w * 0.8, 0);
-        gr.addColorStop(0, hexCss(def.belly)); gr.addColorStop(0.6, hexCss(def.belly)); gr.addColorStop(1, hexCss(def.belly) + '00');
-        g.fillStyle = gr; g.fillRect(cx === 0 ? 0 : w * 0.8, 0, w * 0.2, h);
-      }
-    }
-    if (def.stripes) {                          // wavy stripes over the back (u = 0.5), thinning at the sides
-      g.fillStyle = hexCss(def.stripes);
-      for (let y = 18; y < h - 10; y += 26) {
-        g.beginPath();
-        const half = 150, steps = 24;
-        for (let i = 0; i <= steps; i++) {
-          const x = w / 2 - half + (2 * half * i) / steps;
-          const thick = 9 * Math.pow(Math.cos(((x - w / 2) / half) * Math.PI / 2), 0.7) + 1;
-          const yy = y + Math.sin(i * 0.9 + y) * 3 + Math.abs(x - w / 2) * 0.06;
-          if (i === 0) g.moveTo(x, yy - thick); else g.lineTo(x, yy - thick);
-        }
-        for (let i = steps; i >= 0; i--) {
-          const x = w / 2 - half + (2 * half * i) / steps;
-          const thick = 9 * Math.pow(Math.cos(((x - w / 2) / half) * Math.PI / 2), 0.7) + 1;
-          const yy = y + Math.sin(i * 0.9 + y) * 3 + Math.abs(x - w / 2) * 0.06;
-          g.lineTo(x, yy + thick);
-        }
-        g.fill();
-      }
-      g.fillRect(w / 2 - 5, 0, 10, h);           // darker line down the spine
-    }
-    // fur strands on top of everything
-    g.lineCap = 'round';
-    const hl = new THREE.Color(def.fur).getHSL({}).l < 0.25 ? 0.35 : 1;     // dark cats: subtler light strands
-    for (let i = 0; i < 9000; i++) {
-      const x = Math.random() * w, y = Math.random() * h, len = 3 + Math.random() * 6;
-      const light = Math.random() < 0.5;
-      g.strokeStyle = light ? `rgba(255,255,255,${(0.08 + Math.random() * 0.12) * hl})` : `rgba(0,0,0,${0.06 + Math.random() * 0.1})`;
-      g.lineWidth = 1 + Math.random();
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3, y + len); g.stroke();
-    }
-  });
-  return (catTexCache[def.name] = tex);
-}
-// eye texture: iris with a darker rim, fine streaks and a slit pupil, centred on the front of a sphere
-const eyeTexCache = {};
-function eyeTexture(color) {
-  if (eyeTexCache[color]) return eyeTexCache[color];
-  return (eyeTexCache[color] = makeCanvasTexture(256, 128, (g, w, h) => {
-    const cx = w / 4, cy = h / 2, R = 40;
-    g.fillStyle = '#1a1412'; g.fillRect(0, 0, w, h);
-    const c = new THREE.Color(color);
-    const gr = g.createRadialGradient(cx, cy, 4, cx, cy, R);
-    gr.addColorStop(0, '#' + c.clone().lerp(new THREE.Color(0xffffcc), 0.45).getHexString());
-    gr.addColorStop(0.55, '#' + c.getHexString());
-    gr.addColorStop(0.9, '#' + c.clone().multiplyScalar(0.55).getHexString());
-    gr.addColorStop(1, '#1a1412');
-    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
-    for (let i = 0; i < 70; i++) {               // streaks in the iris
-      const a = Math.random() * Math.PI * 2, r0 = 8 + Math.random() * 8, r1 = 26 + Math.random() * 12;
-      g.strokeStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.18)';
-      g.lineWidth = 1;
-      g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
-    }
-    g.fillStyle = '#050505';                     // slit pupil
-    g.beginPath(); g.ellipse(cx, cy, 5, 30, 0, 0, Math.PI * 2); g.fill();
-  }));
-}
-// small rounded-triangle nose
-let NOSE_GEO = null;
-function noseGeometry() {
-  if (NOSE_GEO) return NOSE_GEO;
-  const s = new THREE.Shape();
-  s.moveTo(-0.05, 0.02); s.quadraticCurveTo(0, 0.035, 0.05, 0.02);
-  s.quadraticCurveTo(0.055, 0.008, 0.012, -0.03); s.quadraticCurveTo(0, -0.038, -0.012, -0.03);
-  s.quadraticCurveTo(-0.055, 0.008, -0.05, 0.02);
-  NOSE_GEO = new THREE.ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 3, curveSegments: 8 });
-  return NOSE_GEO;
-}
-// a leg spun from a side profile: thick at the top, slim ankle
-const LEG_GEO = {};
-function legGeometry(front) {
-  const k = front ? 'f' : 'b';
-  if (LEG_GEO[k]) return LEG_GEO[k];
-  const pts = front
-    ? [[0.001, 0.02], [0.11, 0.0], [0.118, -0.1], [0.1, -0.24], [0.082, -0.36], [0.078, -0.44], [0.085, -0.49]]
-    : [[0.001, 0.02], [0.12, 0.0], [0.122, -0.1], [0.098, -0.22], [0.078, -0.34], [0.074, -0.44], [0.082, -0.49]];
-  const curve = new THREE.SplineCurve(pts.map(([r, y]) => new THREE.Vector2(r, y)));
-  return (LEG_GEO[k] = new THREE.LatheGeometry(curve.getPoints(20), 20));
-}
-
 function makeCat(def) {
+  // the cats keep their original look: these two local helpers match the old blob() and cyl()
+  const blob = (r, color, x, y, z, sx = 1, sy = 1, sz = 1, rough = 0.85) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(color, rough));
+    m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+    m.castShadow = true; m.receiveShadow = true;
+    return m;
+  };
+  const cyl = (rt, rb, h, color, x = 0, y = 0, z = 0, seg = 12) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat(color));
+    m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true;
+    return m;
+  };
   const root = new THREE.Group();          // sits on the floor, turns to face movement
   const body = new THREE.Group();          // bobs while running
   root.add(body);
-  const fur = furMat(def.fur), furSmall = furMat(def.fur, 1);
-  const legFur = furMat(def.leg || def.fur, 1), pawFur = furMat(def.paw, 1);
-  const muzzleFur = furMat(def.muzzle, 1);
-  const pink = pmat(0xf2a6b4, 0.6), white = pmat(0xf8f6f0, 0.35), dark = pmat(0x2a1e1a, 0.5);
+  const fur = def.fur;
 
-  // torso: one smooth shape (rounded hips, slight waist, deep chest) wearing its own texture
-  const torsoMat = new THREE.MeshStandardMaterial({ map: catBodyTexture(def), bumpMap: furTexture(), bumpScale: 0.0035, roughness: 0.92, metalness: 0 });
-  const torso = new THREE.Mesh(latheZ([[0, -0.84], [0.22, -0.8], [0.36, -0.66], [0.42, -0.42], [0.42, -0.15],
-                                       [0.39, 0.12], [0.4, 0.38], [0.38, 0.6], [0.3, 0.76], [0.14, 0.84], [0, 0.86]], 36, 36), torsoMat);
-  torso.position.set(0, 0.82, -0.02); torso.scale.set(1.05, 0.9, 1);
-  torso.castShadow = torso.receiveShadow = true;
-  body.add(torso);
-  body.add(blob(0.3, fur, 0, 1.02, 0.62, 1.05, 1.05, 1));           // neck, joins torso to head
-  body.add(blob(0.27, furMat(def.belly || def.fur, 1), 0, 0.9, 0.74, 0.95, 1.1, 0.6));   // chest
-  mergeByMaterial(body);
+  // torso: a stretched sphere, plus a chest that joins it to the head
+  body.add(blob(1, fur, 0, 0.82, -0.02, 0.44, 0.38, 0.8));
+  body.add(blob(0.32, fur, 0, 0.98, 0.55, 1.1, 1, 1));
+  if (def.belly) {
+    body.add(blob(0.3, def.belly, 0, 0.86, 0.72, 0.95, 1.05, 0.6));     // chest patch
+    body.add(blob(1, def.belly, 0, 0.62, 0.05, 0.3, 0.2, 0.6));         // belly
+  }
+  if (def.stripes) {
+    // tabby stripes: half rings that wrap over the back
+    for (const [z, k] of [[-0.45, 0.86], [-0.15, 0.98], [0.15, 0.98]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 6, 18, Math.PI), mat(def.stripes));
+      ring.scale.set(0.45 * k, 0.39 * k, 0.4);
+      ring.position.set(0, 0.82, z);
+      body.add(ring);
+    }
+  }
 
   // ---- head ----
   const head = new THREE.Group();
   head.position.set(0, 1.3, 0.95);
   head.add(blob(0.4, fur, 0, 0, 0, 1.08, 0.92, 0.95));
-  for (const s of [-1, 1]) {
-    head.add(blob(0.19, fur, 0.18 * s, -0.12, 0.18, 1.1, 0.9, 1));                 // cheek fluff
-    for (const [dy, a] of [[-0.06, 0.15], [-0.14, 0], [-0.21, -0.25]]) {            // tufts poking out of the cheeks
-      const t = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.11, 8), fur);
-      t.position.set(0.35 * s, dy, 0.06); t.rotation.set(0, 0, -s * (Math.PI / 2 + a)); head.add(t);
-    }
-    head.add(blob(0.085, muzzleFur, 0.065 * s, -0.15, 0.34, 1, 0.8, 0.85));          // whisker pads
-    for (const [dx, dy] of [[0.04, 0], [0.08, -0.02], [0.06, -0.04], [0.1, 0.01]])  // whisker dots
-      head.add(blob(0.007, dark, (0.04 + dx) * s, -0.13 + dy, 0.41 - dx * 0.4));
-  }
-  head.add(blob(0.11, muzzleFur, 0, -0.1, 0.3, 1.2, 0.75, 0.9));                     // bridge of the muzzle
-  head.add(blob(0.07, muzzleFur, 0, -0.25, 0.28, 1.1, 0.7, 0.9));                    // chin
-  const nose = new THREE.Mesh(noseGeometry(), pmat(def.nose, 0.45));
-  nose.position.set(0, -0.06, 0.4); nose.rotation.x = -0.35; head.add(nose);
-  // mouth: a little "w" under the nose
-  const lip = pmat(0x3a2a26, 0.6);
-  head.add(tube([[0, -0.085, 0.43], [0, -0.13, 0.425]], 0.006, lip, 2));
-  for (const s of [-1, 1]) head.add(tube([[0, -0.13, 0.425], [0.03 * s, -0.155, 0.415], [0.065 * s, -0.135, 0.39]], 0.006, lip, 8));
-  if (def.stripes) {                                                                  // forehead "M" stripes
-    for (const [x, rz, len] of [[-0.11, 0.25, 0.9], [-0.04, 0.08, 1.1], [0.04, -0.08, 1.1], [0.11, -0.25, 0.9]])
-      { const b = blob(0.05, furMat(def.stripes, 1), x, 0.27, 0.24, 0.4, 2.2 * len, 0.3); b.rotation.set(-0.8, 0, rz); head.add(b); }
-    for (const s of [-1, 1]) { const b = blob(0.04, furMat(def.stripes, 1), 0.31 * s, 0.02, 0.17, 0.5, 0.4, 1.6); b.rotation.y = 0.9 * s; head.add(b); }  // cheek stripes
-  }
+  for (const s of [-1, 1]) head.add(blob(0.19, fur, 0.18 * s, -0.12, 0.18, 1.1, 0.9, 1));   // cheek fluff
+  head.add(blob(0.15, def.muzzle, 0, -0.13, 0.32, 1.35, 0.8, 1));                       // muzzle
+  head.add(blob(0.05, def.nose, 0, -0.05, 0.44, 1.3, 0.8, 0.8, 0.5));                    // nose
+  if (def.stripes) head.add(blob(0.1, def.stripes, 0, 0.3, 0.12, 1.4, 0.35, 1.3));        // forehead mark
 
   const eyes = [], ears = [];
-  const eyeMat = new THREE.MeshStandardMaterial({ map: eyeTexture(def.eye), roughness: 0.12, metalness: 0 });
   for (const s of [-1, 1]) {
-    // ear: thin rounded cone with a pink inside and pale tufts; the group lets it twitch
+    // ear: a cone with a pink inside; the group lets it twitch
     const ear = new THREE.Group();
     ear.position.set(0.22 * s, 0.3, -0.02);
     ear.rotation.z = -0.28 * s;
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.36, 28, 3), furMat(def.ear, 1));
-    outer.position.y = 0.13; outer.scale.z = 0.5; outer.castShadow = true;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.26, 24), pink);
-    inner.position.set(0, 0.1, 0.045); inner.scale.z = 0.3;
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 10), mat(def.ear));
+    outer.position.y = 0.12; outer.scale.z = 0.6; outer.castShadow = true;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 10), mat(0xf2a6b4));
+    inner.position.set(0, 0.1, 0.05); inner.scale.z = 0.4;
     ear.add(outer, inner);
-    for (const a of [-0.25, 0, 0.25]) {
-      const t = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.13, 5), white);
-      t.position.set(a * 0.15, 0.04, 0.07); t.rotation.set(-0.3, 0, a); ear.add(t);
-    }
-    mergeByMaterial(ear);
     head.add(ear);
     ears.push(ear);
 
-    // eye: textured eyeball (iris + slit pupil), a dark rim, and a glint; scaling the group flat = a blink
+    // eye: colored ball, slit pupil and a white glint; scaling the group flat = a blink
     const eye = new THREE.Group();
     eye.position.set(0.16 * s, 0.05, 0.32);
-    eye.rotation.y = 0.28 * s;                    // eyes look slightly outward, like a real cat's
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.09, 22, 16), eyeMat);
-    ball.scale.set(1, 1.1, 0.55);                  // the texture's iris sits on the front
-    eye.add(ball);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.012, 8, 32), dark);
-    rim.scale.set(1, 1.1, 1); rim.position.z = 0.012; eye.add(rim);
-    eye.add(blob(0.018, 0xffffff, 0.025 * s, 0.035, 0.048, 1, 1, 0.5, 0.2));
-    eye.add(blob(0.009, 0xffffff, -0.02 * s, -0.03, 0.048, 1, 1, 0.5, 0.2));
+    eye.add(blob(0.09, def.eye, 0, 0, 0, 1, 1.1, 0.55, 0.2));
+    eye.add(blob(0.022, 0x050505, 0, 0, 0.045, 1, 3.4, 0.5, 0.2));
+    eye.add(blob(0.018, 0xffffff, 0.025 * s, 0.035, 0.05, 1, 1, 0.5, 0.2));
     head.add(eye);
     eyes.push(eye);
 
-    // whiskers: thin curved strands that droop slightly
+    // whiskers: three thin rods fanning out from each side of the muzzle
     for (const a of [-0.18, 0, 0.18]) {
-      const y0 = -0.13 + a * 0.22, x0 = 0.09 * s;
-      head.add(tube([[x0, y0, 0.4], [x0 + 0.18 * s, y0 + a * 0.18 + 0.01, 0.43], [x0 + 0.38 * s, y0 + a * 0.38 - 0.03, 0.4]], 0.004, white, 10));
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.012, 0.012), mat(0xf6f2ea, 0.5));
+      w.position.set(0.3 * s, -0.13 + a * 0.25, 0.36);
+      w.rotation.set(0, -0.35 * s, a * s);
+      head.add(w);
     }
   }
-  mergeByMaterial(head);
   body.add(head);
 
   // ---- tail: a chain of short pieces so it can curve and swish ----
@@ -566,33 +442,25 @@ function makeCat(def) {
     const seg = new THREE.Group();
     seg.position.y = i === 0 ? 0 : 0.2;
     const r = 0.085 - i * 0.006;
-    const ringed = def.stripes && (i % 2 === 1 || i === 5);         // tabbies get a ringed tail
-    const m = furMat(ringed ? def.stripes : def.tail, 1);
-    const piece = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.006, 0.22, 18), m);
-    piece.position.y = 0.1; piece.castShadow = true; seg.add(piece);
-    seg.add(blob(r * (i === 5 ? 1.15 : 1), m, 0, 0.2, 0, 1, i === 5 ? 1.5 : 1, 1));   // round joint; fluffy tip
-    mergeByMaterial(seg);
+    const color = i === 5 && def.stripes ? def.stripes : def.tail;
+    const piece = cyl(r, r + 0.006, 0.22, color, 0, 0.1, 0, 10);
+    seg.add(piece);
+    seg.add(blob(r, color, 0, 0.2, 0));        // round joint, hides the gaps when it bends
     parent.add(seg);
     tailSegs.push(seg);
     parent = seg;
   }
   body.add(tail);
 
-  // ---- legs: shapely legs, a haunch on the back ones, and paws with toes ----
+  // ---- legs ----
   const legs = [];
   for (const [x, z, phase] of [[-0.24, 0.55, 0], [0.24, 0.55, Math.PI], [-0.24, -0.55, Math.PI], [0.24, -0.55, 0]]) {
-    const front = z > 0;
     const hip = new THREE.Group();
     hip.position.set(x, 0.55, z);
-    const leg = new THREE.Mesh(legGeometry(front), legFur); leg.castShadow = true;
-    hip.add(leg);
-    if (!front) hip.add(blob(0.2, fur, x > 0 ? 0.02 : -0.02, 0.04, -0.02, 0.62, 1, 1.05));   // thigh
-    else hip.add(blob(0.15, fur, 0, 0.06, 0.02, 0.85, 1, 1));                               // shoulder
-    hip.add(blob(0.11, pawFur, 0, -0.49, 0.04, 1, 0.55, 1.25));                               // paw
-    for (const tx of [-0.055, 0, 0.055]) hip.add(blob(0.04, pawFur, tx, -0.5, 0.15, 1, 0.8, 1));   // toes
-    mergeByMaterial(hip);
+    hip.add(cyl(0.115, 0.095, 0.48, def.leg || fur, 0, -0.24, 0, 10));
+    hip.add(blob(0.12, def.paw, 0, -0.49, 0.04, 1, 0.6, 1.25));            // paw
     body.add(hip);
-    legs.push({ hip, phase, front });
+    legs.push({ hip, phase, front: z > 0 });
   }
   return { root, body, head, tail, tailSegs, eyes, ears, legs, step: 0, t: 0,
            blinkIn: rand(1, 4), blink: 0, twitchIn: rand(2, 6), twitch: 0, twitchSide: 0 };
@@ -2972,6 +2840,136 @@ function buildKitchenLevel() {
   levelGroup.add(cyl(0.02, 0.02, 3, 0x333333, 0, 10.5, -6, 6));
   const shade = new THREE.Mesh(new THREE.ConeGeometry(0.9, 0.7, 28, 1, true), pmat(0x3a7a6a, 0.5, { side: THREE.DoubleSide })); shade.position.set(0, 8.8, -6); levelGroup.add(shade);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10), new THREE.MeshBasicMaterial({ color: 0xfff4d0 })); bulb.position.set(0, 8.5, -6); levelGroup.add(bulb);
+
+  // ---- things on the counters (decoration only, merged by material where they never move) ----
+  const TOP = 2.4;                                  // worktop height
+  const C = new THREE.Group();
+  // (small counter-top things skip the shadow pass: their shadows would hardly show, and it keeps phones fast)
+  const put = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = false; C.add(o); return o; };
+  const rbox = (w, h, d, c, x, y, z, r, rough = 0.6, extra) => put(boxGeometry(w, h, d, r), pmat(c, rough, extra), x, y, z);
+  const chrome = pmat(0xe4e6ea, 0.25, { metalness: 0.3 });   // (no reflections in the scene, so keep metals light)
+  // sink under the window: steel basin, arched tap, and a dish rack with plates beside it
+  rbox(3.0, 0.04, 1.8, 0xc8ccd0, 0, TOP + 0.01, -18.2, 0.02, 0.25, { metalness: 0.6 });
+  rbox(2.6, 0.02, 1.4, 0x7a8088, 0, TOP + 0.035, -18.2, 0.005, 0.3, { metalness: 0.5 });     // the dark well
+  put(new THREE.CylinderGeometry(0.06, 0.08, 0.7, 12), chrome, 0, TOP + 0.35, -19.15);
+  put(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.55, 0), new THREE.Vector3(0, 0.3, 0.6)), 12, 0.05, 8), chrome, 0, TOP + 0.65, -19.15);
+  for (const sd of [-1, 1]) put(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 12), chrome, 0.35 * sd, TOP + 0.08, -19.15);
+  put(new THREE.CylinderGeometry(0.1, 0.12, 0.35, 14), pmat(0x5ab8d8, 0.3), -1.05, TOP + 0.18, -19.1);   // soap bottle
+  put(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), pmat(0xffffff, 0.5), -1.05, TOP + 0.42, -19.1);
+  rbox(0.45, 0.12, 0.3, 0xffd23f, 1.05, TOP + 0.06, -19.05, 0.04, 0.9);                                    // sponge
+  rbox(0.45, 0.04, 0.3, 0x3aa85a, 1.05, TOP + 0.14, -19.05, 0.015, 0.9);
+  // dish rack
+  rbox(1.4, 0.06, 1.0, 0xd8dce0, 2.4, TOP + 0.03, -18.2, 0.02, 0.3, { metalness: 0.5 });
+  for (let i = 0; i < 6; i++) {
+    const plate = put(new THREE.CylinderGeometry(0.35, 0.3, 0.03, 24), pmat([0xffffff, 0x9fd0e8, 0xffffff][i % 3], 0.3), 2.0 + i * 0.12, TOP + 0.38, -18.25);
+    plate.rotation.z = Math.PI / 2 - 0.15;
+  }
+  for (const [mx, mz, c] of [[2.65, -17.85, 0xe8402a], [2.95, -17.9, 0x3a7ad8]]) {                       // mugs drying
+    put(new THREE.CylinderGeometry(0.12, 0.11, 0.25, 16, 1, true), pmat(c, 0.35, { side: THREE.DoubleSide }), mx, TOP + 0.2, mz);
+  }
+  // toaster with two slices poking out
+  rbox(1.0, 0.6, 0.6, 0xd8dce0, -10, TOP + 0.3, -18.4, 0.14, 0.25, { metalness: 0.6 });
+  for (const sx of [-0.18, 0.18]) {
+    rbox(0.12, 0.02, 0.45, 0x222222, -10 + sx, TOP + 0.6, -18.4, 0.005);
+    rbox(0.08, 0.35, 0.38, 0xd8a050, -10 + sx, TOP + 0.68, -18.4, 0.04, 0.9);
+  }
+  rbox(0.12, 0.14, 0.08, 0x222222, -10.35, TOP + 0.45, -18.08, 0.03);                                        // lever
+  // knife block and a wooden cutting board leaning on the wall
+  const kb = rbox(0.5, 0.7, 0.4, 0x7a4a2a, -12.3, TOP + 0.35, -18.9, 0.06, 0.8); kb.rotation.x = -0.25;
+  for (let i = 0; i < 4; i++) {
+    const h = put(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), pmat(0x1a1a1e, 0.5), -12.45 + (i % 2) * 0.3, TOP + 0.82, -18.98 + Math.floor(i / 2) * 0.15);
+    h.rotation.x = -0.25;
+  }
+  const board = rbox(1.3, 1.6, 0.08, 0xc8955a, -13.8, TOP + 0.8, -19.25, 0.05, 0.8); board.rotation.x = -0.15;
+  put(new THREE.TorusGeometry(0.08, 0.025, 6, 12), pmat(0xa87545, 0.8), -13.8, TOP + 1.45, -19.12);
+  // storage canisters (flour / sugar / coffee) with wooden lids
+  [[-15.6, 0.55, 0xf4f0e8], [-15.0, 0.45, 0xf4f0e8], [-14.5, 0.35, 0xf4f0e8]].forEach(([x, h, c], i) => {
+    put(new THREE.CylinderGeometry(0.24, 0.24, h, 20), pmat(c, 0.25), x, TOP + h / 2, -19.1);
+    put(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 20), pmat(0xa87545, 0.7), x, TOP + h + 0.04, -19.1);
+    put(new THREE.SphereGeometry(0.05, 8, 6), pmat(0xa87545, 0.7), x, TOP + h + 0.1, -19.1);
+    rbox(0.25, 0.12, 0.01, [0x3a7ad8, 0xe8402a, 0x5a3a20][i], x, TOP + h * 0.55, -18.86, 0.003, 0.6);    // labels
+  });
+  // coffee machine with a glass jug, and a mug tree
+  rbox(0.8, 1.1, 0.7, 0x2a2a30, 12, TOP + 0.55, -18.8, 0.08, 0.4);
+  rbox(0.8, 0.12, 0.85, 0x2a2a30, 12, TOP + 0.06, -18.7, 0.04, 0.4);
+  put(new THREE.CylinderGeometry(0.22, 0.25, 0.4, 20), pmat(0x8ab8d0, 0.05, { transparent: true, opacity: 0.55 }), 12, TOP + 0.32, -18.35);
+  put(new THREE.CylinderGeometry(0.21, 0.24, 0.2, 20), pmat(0x3a2414, 0.3), 12, TOP + 0.22, -18.35);       // coffee inside
+  put(new THREE.SphereGeometry(0.06, 10, 8), pmat(0x30d040, 0.3, { emissive: 0x30d040 }), 12.25, TOP + 0.95, -18.44);   // power light
+  put(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8), pmat(0x7a4a2a, 0.7), 13.5, TOP + 0.45, -18.8);
+  put(new THREE.CylinderGeometry(0.2, 0.22, 0.06, 16), pmat(0x7a4a2a, 0.7), 13.5, TOP + 0.03, -18.8);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2, mx = 13.5 + Math.cos(a) * 0.25, mz = -18.8 + Math.sin(a) * 0.25;
+    const mug = put(new THREE.CylinderGeometry(0.11, 0.1, 0.22, 14), pmat([0xffd23f, 0x5ab83a, 0xe8806a][i], 0.35), mx, TOP + 0.6 - i * 0.18, mz);
+    mug.rotation.z = Math.PI / 2 * Math.cos(a) * 0.5; mug.rotation.x = Math.PI / 2 * Math.sin(a) * 0.5;
+  }
+  // paper towel roll on a stand
+  put(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 16), pmat(0x888888, 0.4), 15.6, TOP + 0.03, -18.8);
+  put(new THREE.CylinderGeometry(0.18, 0.18, 0.6, 18), pmat(0xffffff, 0.95), 15.6, TOP + 0.36, -18.8);
+  put(new THREE.CylinderGeometry(0.02, 0.02, 0.75, 6), pmat(0x888888, 0.4), 15.6, TOP + 0.4, -18.8);
+  // a spatula and wooden spoons in a crock next to the stove
+  put(new THREE.CylinderGeometry(0.2, 0.18, 0.45, 18), pmat(0x3a5a8a, 0.4), 10.2, TOP + 0.22, -18.9);
+  for (const [dx, tilt, c] of [[-0.06, 0.2, 0xb88a50], [0.06, -0.2, 0xb88a50], [0, 0.05, 0x222222]]) {
+    const st = put(new THREE.CylinderGeometry(0.025, 0.025, 0.8, 6), pmat(c, 0.7), 10.2 + dx, TOP + 0.75, -18.9);
+    st.rotation.z = tilt;
+    const head = put(new THREE.SphereGeometry(0.08, 10, 6), pmat(c, 0.7), 10.2 + dx - Math.sin(tilt) * 0.42, TOP + 1.15, -18.9);
+    head.scale.set(1, 1.4, 0.4);
+  }
+
+  // left counter (x = -18): cutting board with vegetables, potted herbs, oil bottles, stand mixer
+  rbox(1.0, 0.06, 1.6, 0xc8955a, -17.9, TOP + 0.03, -6, 0.025, 0.8);
+  put(new THREE.SphereGeometry(0.18, 14, 10), pmat(0xd8302a, 0.35), -17.75, TOP + 0.2, -6.5);             // tomato
+  for (let i = 0; i < 3; i++) rbox(0.2, 0.03, 0.2, 0xd8302a, -18.05 + i * 0.04, TOP + 0.075, -5.9 + i * 0.12, 0.01, 0.35);   // slices
+  const carrot = put(new THREE.ConeGeometry(0.07, 0.6, 12), pmat(0xff8c1a, 0.6), -17.8, TOP + 0.13, -5.3); carrot.rotation.x = Math.PI / 2;
+  const knife = rbox(0.06, 0.02, 0.55, 0xd8d8dc, -18.2, TOP + 0.07, -5.4, 0.008, 0.2, { metalness: 0.3 }); knife.rotation.y = 0.3;
+  for (const [z, c] of [[-0.6, 0x4a9a3a], [0.3, 0x5aa84a], [1.1, 0x3f8f3a]]) {
+    put(new THREE.CylinderGeometry(0.2, 0.16, 0.32, 16), pmat(0xc8643a, 0.8), -18.4, TOP + 0.16, z);
+    put(foliage(0.24, c, 0, 0, 0).geometry, leafMat(c), -18.4, TOP + 0.45, z).scale.set(0.24, 0.3, 0.24);
+  }
+  for (const [z, c, h] of [[3.5, 0xc8a020, 0.8], [3.85, 0x3a5a2a, 0.95], [4.15, 0x8a2a2a, 0.7]]) {        // oil, wine-vinegar, sauce bottles
+    put(new THREE.CylinderGeometry(0.12, 0.12, h * 0.7, 14), pmat(c, 0.1, { transparent: true, opacity: 0.85 }), -18.5, TOP + h * 0.35, z);
+    put(new THREE.CylinderGeometry(0.04, 0.1, h * 0.3, 12), pmat(c, 0.1, { transparent: true, opacity: 0.85 }), -18.5, TOP + h * 0.85, z);
+    put(new THREE.CylinderGeometry(0.045, 0.045, 0.06, 10), pmat(0x222222, 0.5), -18.5, TOP + h + 0.03, z);
+  }
+  // stand mixer
+  rbox(0.9, 0.12, 0.6, 0xe8506a, -18.3, TOP + 0.06, 9, 0.05, 0.3);
+  rbox(0.25, 0.9, 0.45, 0xe8506a, -18.65, TOP + 0.55, 9, 0.1, 0.3);
+  const mixHead = rbox(0.9, 0.35, 0.45, 0xe8506a, -18.3, TOP + 1.1, 9, 0.16, 0.3); mixHead.rotation.z = 0.05;
+  put(new THREE.CylinderGeometry(0.3, 0.2, 0.4, 20, 1, true), pmat(0xd8d8dc, 0.2, { metalness: 0.3, side: THREE.DoubleSide }), -18.1, TOP + 0.33, 9);
+  put(new THREE.CylinderGeometry(0.03, 0.06, 0.4, 8), chrome, -18.1, TOP + 0.75, 9);
+
+  // right counter (x = 18): microwave, spice rack, cookie jar, bread on a board, cookbook on a stand
+  rbox(1.6, 0.9, 1.1, 0xe8ecf0, 18.3, TOP + 0.45, -8, 0.08, 0.35);
+  rbox(0.04, 0.6, 0.75, 0x1a1e24, 17.49, TOP + 0.47, -8.12, 0.01, 0.1);                                   // dark glass door
+  rbox(0.04, 0.6, 0.22, 0x9aa0a8, 17.49, TOP + 0.47, -7.55, 0.01, 0.3);                                    // keypad
+  put(new THREE.SphereGeometry(0.04, 8, 6), pmat(0x30d040, 0.3, { emissive: 0x30d040 }), 17.47, TOP + 0.68, -7.55);
+  rbox(0.05, 0.1, 0.05, 0x9aa0a8, 17.45, TOP + 0.5, -7.7, 0.015, 0.3);
+  rbox(0.4, 0.9, 1.4, 0x8a5a34, 18.8, TOP + 0.45, -2, 0.04, 0.7);                                          // spice rack
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 5; i++) {
+    const z = -2.5 + i * 0.25, y = TOP + 0.15 + row * 0.3;
+    put(new THREE.CylinderGeometry(0.08, 0.08, 0.18, 10), pmat([0xb83a1a, 0xe8c030, 0x5a8a3a, 0x7a4a2a, 0xd86a2a][(i + row) % 5], 0.8), 18.5, y + 0.09, z);
+    put(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 10), pmat(0x222222, 0.5), 18.5, y + 0.22, z);
+  }
+  put(latheZ([[0.001, -0.3], [0.3, -0.29], [0.33, 0], [0.28, 0.28], [0.15, 0.32]], 22, 14), pmat(0xf4e8d8, 0.25), 18.2, TOP + 0.31, 4).rotation.x = -Math.PI / 2;   // cookie jar
+  put(new THREE.SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), pmat(0xb85a3a, 0.5), 18.2, TOP + 0.62, 4).scale.y = 0.5;
+  put(new THREE.SphereGeometry(0.06, 10, 8), pmat(0xb85a3a, 0.5), 18.2, TOP + 0.73, 4);
+  rbox(1.0, 0.06, 1.6, 0xa87545, 18.1, TOP + 0.03, 9, 0.025, 0.8);                                         // bread board
+  const loaf = put(new THREE.SphereGeometry(0.3, 18, 12), pmat(0xc8823a, 0.8), 18.1, TOP + 0.22, 9.2); loaf.scale.set(0.9, 0.7, 1.9);
+  for (let i = 0; i < 3; i++) { const cut = rbox(0.4, 0.03, 0.06, 0xf0d8a0, 18.1, TOP + 0.41, 8.85 + i * 0.25, 0.01, 0.9); cut.rotation.x = 0.4; }
+  for (let i = 0; i < 2; i++) rbox(0.45, 0.4, 0.08, 0xf0d8a0, 18.0, TOP + 0.24, 8.1 - i * 0.12, 0.08, 0.9);  // cut slices
+  const stand = rbox(0.08, 0.9, 0.9, 0x5a3a22, 18.7, TOP + 0.45, 13, 0.02, 0.7); stand.rotation.z = -0.3;
+  const bookOpen = rbox(0.04, 0.7, 1.0, 0xf6f0e0, 18.6, TOP + 0.52, 13, 0.01, 0.9); bookOpen.rotation.z = -0.3;
+  const cover = rbox(0.02, 0.75, 1.05, 0xd84a3a, 18.64, TOP + 0.52, 13, 0.005, 0.7); cover.rotation.z = -0.3;
+  // a little radio, a stack of mixing bowls and a potted basil plant
+  rbox(1.1, 0.6, 0.45, 0x3a8a8a, 18.6, TOP + 0.3, -13, 0.12, 0.5);
+  put(new THREE.CircleGeometry(0.2, 20), pmat(0x2a2a30, 0.8), 18.37, TOP + 0.3, -13.2).rotation.y = -Math.PI / 2;
+  rbox(0.04, 0.12, 0.35, 0xf0e8c0, 18.37, TOP + 0.42, -12.75, 0.01, 0.4);
+  const ant = put(new THREE.CylinderGeometry(0.012, 0.012, 0.8, 6), chrome, 18.7, TOP + 0.95, -13.4); ant.rotation.x = 0.4;
+  [[0.42, 0xe8806a], [0.34, 0x5ab8d8], [0.26, 0xffd23f]].forEach(([r, c], i) => {
+    put(new THREE.SphereGeometry(r, 22, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), pmat(c, 0.35, { side: THREE.DoubleSide }), 18.3, TOP + r * 0.75 + i * 0.07, 1).scale.y = 0.75;
+  });
+  put(new THREE.CylinderGeometry(0.24, 0.18, 0.38, 16), pmat(0xf4f0e8, 0.4), 18.4, TOP + 0.19, 15.5);
+  put(FOLIAGE_GEO, leafMat(0x4fa44a), 18.4, TOP + 0.58, 15.5).scale.set(0.32, 0.38, 0.32);
+  levelGroup.add(mergeByMaterial(C));
 
   // obstacles: stools, dog bed, cookbook stacks, laundry basket, vegetable crates
   const stool = (x, z) => {
