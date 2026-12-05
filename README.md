@@ -16,6 +16,8 @@ You can also download `index.html` and double-click it. You need an internet con
 | Move (cat's eyes view) | W / ↑ forward, S / ↓ back, A / D or ← / → turn |
 | Jump | Space |
 | Pounce (quick lunge, 1.5 s recharge) | Shift |
+| Cat ability | E (each cat has its own, see below) |
+| Music on / off | M (the pause screen also has music and sound effect toggles) |
 | Pause / resume | Escape to pause, Space to resume (the pause screen also has Quit to main menu) |
 | Start / play again | Space or the on-screen buttons |
 
@@ -24,6 +26,7 @@ You can also download `index.html` and double-click it. You need an internet con
 - You catch a mouse by touching it, and each catch is worth 1 point.
 - **Golden mice** run faster and are worth 3 points.
 - **Mice carrying cheese** are worth 1 point and add 5 seconds to the timer.
+- Catch mice back to back (within 2.5 seconds of each other) to build a combo: the 2nd catch in a row scores x2 and every catch after that scores x3.
 - The round ends when the timer reaches 0.
 - Obstacles are low enough to jump onto. Hop over them to cut across while the mice have to run around.
 - Chased mice sometimes hide behind an obstacle. Go around it or jump on top to flush them out.
@@ -47,3 +50,18 @@ Pick your cat, level and view from the main menu. You can also change them on th
 - **Cats:** Ginger, Shadow, Siamese, Smokey
 - **Levels:** Beach, Garden, City Streets, Kitchen, Night Park
 - **Views:** Top-down (the whole arena from above) or Cat's eyes (1st person, seeing what the cat sees)
+
+## Cat abilities
+
+Press **E** (or tap **Skill** on a touch screen) to use your cat's ability. It then recharges; the bar under its name in the top-right corner fills back up and a chime plays when it's ready. Abilities work in both modes.
+
+| Cat | Ability | What it does | Recharge |
+| --- | --- | --- | --- |
+| Ginger | Zoomies | Runs 45% faster for 3 seconds | 12 s |
+| Shadow | Sneak | Turns see-through, and mice don't notice you for 4 seconds | 14 s |
+| Siamese | Yowl | Freezes every mouse within 7 steps for 2.5 seconds | 12 s |
+| Smokey | Big Swipe | Doubles how far away you can catch a mouse for 4 seconds | 12 s |
+
+## Sound
+
+Every level has its own background tune, and there are sounds for jumping, pouncing, combos, abilities, the countdown and the last 10 seconds. All of it is made in the browser with the Web Audio API, so there are no sound files. Press M to turn the music on or off.

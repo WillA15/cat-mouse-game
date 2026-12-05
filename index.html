@@ -75,9 +75,10 @@
     </div>
     <button class="btn" id="startBtn">Start</button>
     <p class="hint" id="menuBest"></p>
-    <p class="hint classic-hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump &middot; Shift to pounce</p>
-    <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump &middot; Shift to pounce</p>
-    <p class="hint classic-hint">Hop onto obstacles to cut across and reach mice faster.</p>
+    <p class="hint classic-hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump &middot; Shift to pounce &middot; E for your cat's ability</p>
+    <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump &middot; Shift to pounce &middot; E ability</p>
+    <p class="hint classic-hint">Hop onto obstacles to cut across and reach mice faster. Catch mice back to back for a combo (up to x3 points).</p>
+    <p class="hint">M turns the music on or off.</p>
     <p class="hint hs-hint hidden">Mice hide under and behind furniture on both floors. Get close and they'll run. Take the stairs to search upstairs.</p>
   </div>
 </div>
@@ -1844,7 +1845,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space') {
     e.preventDefault();
     if (e.repeat) return;
-    if (state === 'playing') { if (catState.onGround) { catState.vy = JUMP_SPEED; catState.onGround = false; } }
+    if (state === 'playing') catJump();
     else if (state === 'paused') resumeGame();
     else if (state !== 'countdown') startGame();
   }
@@ -1971,6 +1972,8 @@ function startGame() {
   }
   updateHud();
   resetPounce();
+  resetCombo();
+  resetAbility();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
   fx.clear();
@@ -1997,8 +2000,12 @@ function endGame(won) {
   } else {
     title.textContent = "Time's up!";
     msg.textContent =
-      CATS[catDef].name + ' caught ' + score + (score === 1 ? ' mouse' : ' mice') + ' on ' + LEVELS[levelKey].name + '.';
+      CATS[catDef].name + ' caught ' + caughtCount + (caughtCount === 1 ? ' mouse' : ' mice') + ' for ' + score +
+      (score === 1 ? ' point' : ' points') + ' on ' + LEVELS[levelKey].name + '.';
   }
+  if (gameMode !== 'hide' && bestChain >= 2) msg.textContent += ' Longest combo: ' + bestChain + ' in a row.';
+  resetAbility();
+  sfx.end();
   recordBest();
   overEl.classList.remove('hidden');
 }
@@ -2014,6 +2021,7 @@ const countdownEl = document.getElementById('countdown');
 let countdownT = 0, countShown = null;
 function showCount(v) {
   countShown = v;
+  sfx.count(typeof v === 'number' ? v : 0);
   countdownEl.textContent = v;
   countdownEl.classList.toggle('go', typeof v !== 'number');
   countdownEl.classList.remove('pop');
@@ -2038,13 +2046,14 @@ function updateCat(dt) {
   const len = Math.hypot(ix, iz);
   if (len > 0) {
     ix /= len; iz /= len;
-    catState.vx += ix * CAT_ACCEL * dt;
-    catState.vz += iz * CAT_ACCEL * dt;
+    catState.vx += ix * CAT_ACCEL * speedMul() * dt;
+    catState.vz += iz * CAT_ACCEL * speedMul() * dt;
   }
   const damp = Math.exp(-CAT_FRICTION * dt * (len > 0 ? 0.35 : 1));
   catState.vx *= damp; catState.vz *= damp;
   let sp = Math.hypot(catState.vx, catState.vz);
-  if (sp > CAT_MAX_SPEED) { catState.vx *= CAT_MAX_SPEED / sp; catState.vz *= CAT_MAX_SPEED / sp; sp = CAT_MAX_SPEED; }
+  const maxSp = CAT_MAX_SPEED * speedMul();     // Ginger's Zoomies raises the top speed
+  if (sp > maxSp) { catState.vx *= maxSp / sp; catState.vz *= maxSp / sp; sp = maxSp; }
   sp = pounceBoost(dt, sp);
 
   const p = cat.root.position, lim = ARENA - CAT_RADIUS;
@@ -2096,9 +2105,12 @@ function updateMice(dt, catching) {
     const p = m.mesh.position;
     const dx = p.x - cat.root.position.x, dz = p.z - cat.root.position.z;
     const d = Math.hypot(dx, dz);
-    let speed = catching ? mouseHide(m, d, dt) : null;
-    if (speed !== null) {                // hiding behind an obstacle (see mouseHide)
-    } else if (catching && d < 5) {      // flee from the cat
+    const alert = catching && !sneaking();   // Shadow's Sneak: mice don't notice the cat
+    let speed = null;
+    if (m.frozenT > 0) {                 // frozen by Siamese's Yowl
+      m.frozenT -= dt; speed = 0;
+    } else if ((speed = alert ? mouseHide(m, d, dt) : null) !== null) {   // hiding behind an obstacle (see mouseHide)
+    } else if (alert && d < 5) {         // flee from the cat
       const away = Math.atan2(dx, dz);
       m.dir += Math.atan2(Math.sin(away - m.dir), Math.cos(away - m.dir)) * Math.min(1, 6 * dt);
       speed = 6 * (m.fleeMul || 1);
@@ -2117,14 +2129,15 @@ function updateMice(dt, catching) {
     animateMouse(m, dt, speed);
 
     // caught when the cat touches it
-    if (catching && d < CATCH_DIST) {
-      const pts = m.points || 1;
-      score += pts; timeLeft += m.bonusTime || 0;
+    if (catching && d < catchRange()) {
+      const pts = awardCatch(m.points || 1);
+      timeLeft += m.bonusTime || 0;
       updateHud();
       onCatchSound();
       catchBurst(p.x, p.y + 0.4, p.z, m.kind);
       if (viewMode === 'first') swipePaw();
-      if (viewMode === 'top') showCatchPopup(p.x, p.y + 0.5, p.z, '+' + pts + (m.bonusTime ? '  +' + m.bonusTime + 's' : ''));
+      if (viewMode === 'top') showCatchPopup(p.x, p.y + 0.5, p.z, '+' + pts + (comboCount >= 2 ? ' x' + comboMult() : '') + (m.bonusTime ? '  +' + m.bonusTime + 's' : ''));
+      m.frozenT = 0;
       placeMouse(m);
     }
   }
@@ -2464,6 +2477,7 @@ function tryPounce() {
   const h = viewMode === 'first' ? catHeading : cat.root.rotation.y;
   pounceDirX = Math.sin(h); pounceDirZ = Math.cos(h);
   pounceTimer = POUNCE_TIME; pounceCooldown = POUNCE_COOLDOWN;
+  sfx.pounce();
   if (catState.onGround) { catState.vy = POUNCE_HOP; catState.onGround = false; }
   setPounceHud();
 }
@@ -2547,7 +2561,7 @@ function pounceBoost(dt, sp) {
   jumpBtn.addEventListener('pointerdown', e => {
     e.preventDefault();
     jumpBtn.classList.add('down');
-    if (state === 'playing' && catState.onGround) { catState.vy = JUMP_SPEED; catState.onGround = false; }
+    catJump();
   });
   for (const t of ['pointerup', 'pointercancel', 'pointerleave'])
     jumpBtn.addEventListener(t, () => jumpBtn.classList.remove('down'));
@@ -3376,12 +3390,15 @@ function updateHsMice(dt) {
     const p = m.mesh.position;
     const d = Math.hypot(p.x - c.x, p.z - c.z);
     const sameFloor = Math.abs(catState.y - m.y) < 1.6;
-    const sees = sameFloor && (d < 1.8 || (d < HS_NOTICE && !hsWallBetween(m)));
+    const sees = !sneaking() && sameFloor && (d < 1.8 || (d < HS_NOTICE && !hsWallBetween(m)));
     let speed = 0;
-    if (m.state === 'hidden' || m.state === 'return') {
+    const frozen = m.frozenT > 0;            // frozen by Siamese's Yowl: don't move this frame
+    if (frozen) m.frozenT -= dt;
+    else if (m.state === 'hidden' || m.state === 'return') {
       if (sees) { m.state = 'flee'; m.calm = 0; }
     }
-    if (m.state === 'flee') {
+    if (frozen) {
+    } else if (m.state === 'flee') {
       hsMove(m, Math.atan2(p.x - c.x, p.z - c.z), 6, dt);
       speed = 6;
       // lost the cat for a couple of seconds? go hide again
@@ -3408,8 +3425,8 @@ function updateHsMice(dt) {
     animateMouse(m, dt, speed);
 
     // caught when the cat touches it (on top of a bed counts, mice under it are close enough)
-    if (d < CATCH_DIST && Math.abs(catState.y - m.y) < 1.2) {
-      m.state = 'caught'; m.mesh.visible = false;
+    if (d < catchRange() && Math.abs(catState.y - m.y) < 1.2) {
+      m.state = 'caught'; m.frozenT = 0; m.mesh.visible = false;
       found++;
       updateHud();
       onCatchSound();
@@ -3449,6 +3466,343 @@ buildChoices(['modeChoices', 'overModeChoices'], 'pick-mode', MODES, k => setMod
 buildChoices(['hsMapChoices', 'overHsMapChoices'], 'pick-hsmap', HS_MAPS,
   k => { hsMap = k; if (state === 'menu') setupMenuScene(); updateMenuBest(); }, hsMap);
 
+// ===== upgrades: combos, cat abilities, music and sound effects =====
+
+// ---- combo chains (Classic only) ----
+// Catch again within COMBO_WINDOW seconds to chain: x2 on the 2nd catch, x3 from the 3rd on.
+const COMBO_WINDOW = 2.5, COMBO_MAX_MULT = 3;
+let comboCount = 0, comboT = 0, bestChain = 0, caughtCount = 0;
+const comboEl = document.createElement('div');
+comboEl.id = 'comboPill';
+comboEl.innerHTML = '<span class="combo-mult">x2</span><span class="combo-text">COMBO</span><i class="combo-bar"></i>';
+hudEl.appendChild(comboEl);
+const comboMultEl = comboEl.querySelector('.combo-mult'), comboBarEl = comboEl.querySelector('.combo-bar');
+function comboMult() { return Math.min(comboCount, COMBO_MAX_MULT); }
+function resetCombo() { comboCount = 0; comboT = 0; bestChain = 0; caughtCount = 0; comboEl.classList.remove('on'); }
+// a catch in Classic: adds the points (times the combo) and returns what was scored
+function awardCatch(base) {
+  comboCount = comboT > 0 ? comboCount + 1 : 1;
+  comboT = COMBO_WINDOW;
+  caughtCount++;
+  bestChain = Math.max(bestChain, comboCount);
+  const pts = base * comboMult();
+  score += pts;
+  if (comboCount >= 2) {
+    comboMultEl.textContent = 'x' + comboMult();
+    comboEl.classList.add('on');
+    comboEl.classList.remove('bump'); void comboEl.offsetWidth; comboEl.classList.add('bump');
+    sfx.combo(comboMult());
+  }
+  return pts;
+}
+function updateCombo(dt) {
+  if (comboT <= 0) return;
+  comboT -= dt;
+  comboBarEl.style.transform = 'scaleX(' + Math.max(0, comboT / COMBO_WINDOW) + ')';
+  if (comboT <= 0) { comboCount = 0; comboEl.classList.remove('on'); }
+}
+
+// ---- cat abilities ----
+// Each cat has one ability on E (or the Skill button on touch screens), then a cooldown.
+const ABILITIES = {
+  ginger:  { name: 'Zoomies',    desc: 'Run 45% faster for 3 s',            time: 3,   cooldown: 12 },
+  shadow:  { name: 'Sneak',      desc: 'Mice can\'t notice you for 4 s',     time: 4,   cooldown: 14 },
+  siamese: { name: 'Yowl',       desc: 'Freeze nearby mice for 2.5 s',    time: 0.6, cooldown: 12, range: 7, freeze: 2.5 },
+  smokey:  { name: 'Big Swipe',  desc: 'Double catch reach for 4 s',        time: 4,   cooldown: 12 },
+};
+let abilityT = 0, abilityCd = 0;
+function abilityOn(k) { return abilityT > 0 && catDef === k; }
+function speedMul() { return abilityOn('ginger') ? 1.45 : 1; }
+function sneaking() { return abilityOn('shadow'); }
+function catchRange() { return CATCH_DIST * (abilityOn('smokey') ? 2 : 1); }
+
+const abilityEl = document.createElement('span');
+abilityEl.className = 'pill ability-pill';
+abilityEl.innerHTML = '<span class="ab-name"></span><span class="ab-key">[E]</span><i class="ab-fill"></i>';
+hudEl.appendChild(abilityEl);
+const abilityNameEl = abilityEl.querySelector('.ab-name'), abilityFillEl = abilityEl.querySelector('.ab-fill');
+function setAbilityHud() {
+  const a = ABILITIES[catDef];
+  abilityNameEl.textContent = a.name;
+  const ready = abilityCd <= 0;
+  abilityEl.classList.toggle('ready', ready);
+  abilityEl.classList.toggle('active', abilityT > 0);
+  abilityFillEl.style.transform = 'scaleX(' + (ready ? 1 : 1 - abilityCd / a.cooldown) + ')';
+}
+function resetAbility() {
+  if (abilityT > 0) endAbility();
+  abilityT = 0; abilityCd = 0;
+  setAbilityHud();
+}
+window.addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) useAbility(); });
+function useAbility() {
+  if (state !== 'playing' || abilityCd > 0) return;
+  const a = ABILITIES[catDef], c = cat.root.position;
+  abilityT = a.time; abilityCd = a.cooldown;
+  sfx.ability(catDef);
+  if (catDef === 'siamese') {
+    // freeze every mouse in range (same floor in Hide & Seek)
+    const list = gameMode === 'hide' ? hsMice.filter(m => m.state !== 'caught' && Math.abs(catState.y - m.y) < 1.6) : mice;
+    for (const m of list) {
+      const p = m.mesh.position;
+      if (Math.hypot(p.x - c.x, p.z - c.z) < a.range) {
+        m.frozenT = a.freeze;
+        fx.burst(p.x, p.y + 0.6, p.z, 6, 1.2, { color: 0x9fd8ff, size: 0.1, life: 0.6, gravity: 0, star: true });
+      }
+    }
+    // sound-wave ring around the cat
+    for (let i = 0; i < 28; i++) {
+      const ang = i / 28 * Math.PI * 2;
+      fx.spawn(c.x, c.y + 0.9, c.z, { color: 0xffffff, size: 0.12, life: 0.5, gravity: 0, alpha: 0.8,
+        vx: Math.cos(ang) * a.range * 2, vz: Math.sin(ang) * a.range * 2 });
+    }
+  } else if (catDef === 'shadow') {
+    setCatGhost(true);
+  }
+  if (viewMode === 'first') flashScreen(catDef);
+  setAbilityHud();
+}
+function endAbility() {
+  if (catDef === 'shadow') setCatGhost(false);
+}
+function updateAbility(dt) {
+  if (abilityT > 0) {
+    abilityT -= dt;
+    const c = cat.root.position;
+    if (catDef === 'ginger' && Math.random() < 0.6)           // flame-colored speed puffs
+      fx.spawn(c.x + rand(-0.3, 0.3), c.y + rand(0.3, 0.9), c.z + rand(-0.3, 0.3),
+               { color: Math.random() < 0.5 ? 0xffb340 : 0xff6a2a, size: 0.12, life: 0.4, gravity: 0, vy: 0.5 });
+    if (catDef === 'smokey' && Math.random() < 0.5) {         // a ring of sparkles showing the reach
+      const ang = rand(0, Math.PI * 2), r = catchRange();
+      fx.spawn(c.x + Math.cos(ang) * r, c.y + 0.3, c.z + Math.sin(ang) * r,
+               { color: 0xffffff, size: 0.08, life: 0.35, gravity: 0, star: true });
+    }
+    if (abilityT <= 0) { abilityT = 0; endAbility(); }
+  }
+  if (abilityCd > 0) {
+    abilityCd -= dt;
+    if (abilityCd <= 0) { abilityCd = 0; sfx.ready(); }
+  }
+  setAbilityHud();
+}
+// Shadow's Sneak: the cat turns see-through
+function setCatGhost(on) {
+  cat.root.traverse(o => {
+    if (!o.isMesh) return;
+    o.material.transparent = on;
+    o.material.opacity = on ? 0.35 : 1;
+    o.material.needsUpdate = true;
+  });
+}
+// a quick tinted flash in first person so you know the ability fired
+const flashEl = document.createElement('div');
+flashEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;z-index:4;';
+document.body.appendChild(flashEl);
+function flashScreen(k) {
+  const col = { ginger: '255,140,40', shadow: '40,30,70', siamese: '150,210,255', smokey: '255,255,255' }[k];
+  flashEl.style.transition = 'none';
+  flashEl.style.background = 'radial-gradient(ellipse at center, rgba(' + col + ',0) 40%, rgba(' + col + ',.55) 100%)';
+  flashEl.style.opacity = '1';
+  void flashEl.offsetWidth;
+  flashEl.style.transition = 'opacity .6s';
+  flashEl.style.opacity = '0';
+}
+// show each cat's ability under its picture on the menus
+document.querySelectorAll('.choice.pick-cat').forEach(b => {
+  const a = ABILITIES[b.dataset.key];
+  const d = document.createElement('div');
+  d.className = 'ab-desc';
+  d.innerHTML = '<b>' + a.name + '</b><br>' + a.desc;
+  b.appendChild(d);
+});
+
+// ---- jump (shared by Space and the touch Jump button) ----
+function catJump() {
+  if (state === 'playing' && catState.onGround) {
+    catState.vy = JUMP_SPEED; catState.onGround = false;
+    sfx.jump();
+  }
+}
+
+// ---- sound effects and music ----
+// All made with Web Audio oscillators, so there are no sound files to load.
+// M toggles music; the pause screen has buttons for music and sound effects.
+let musicOn = true, sfxOn = true;
+try {
+  musicOn = localStorage.getItem('catchase.music') !== 'off';
+  sfxOn = localStorage.getItem('catchase.sfx') !== 'off';
+} catch (e) {}
+let sfxBus = null, musicBus = null;
+function audioReady() {
+  unlockCatchAudio();
+  if (!catchAudio || catchAudio.state !== 'running') return null;
+  if (!sfxBus) {
+    sfxBus = catchAudio.createGain(); sfxBus.gain.value = 0.35; sfxBus.connect(catchAudio.destination);
+    musicBus = catchAudio.createGain(); musicBus.gain.value = 0; musicBus.connect(catchAudio.destination);
+  }
+  return catchAudio;
+}
+// one note: oscillator type, start/end pitch, length, volume, start delay
+function tone(type, f0, f1, len, vol, when = 0, bus = sfxBus) {
+  const ac = catchAudio, t = ac.currentTime + when;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g); g.connect(bus);
+  o.start(t); o.stop(t + len + 0.02);
+  o.onended = () => g.disconnect();
+}
+function noise(len, vol, freq, when = 0, bus = sfxBus) {
+  const ac = catchAudio, t = ac.currentTime + when;
+  const buf = ac.createBuffer(1, Math.ceil(ac.sampleRate * len), ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  s.connect(f); f.connect(g); g.connect(bus);
+  s.start(t);
+  s.onended = () => g.disconnect();
+}
+const sfx = {
+  play(fn) { if (sfxOn && audioReady()) fn(); },
+  jump()   { this.play(() => tone('square', 300, 620, 0.12, 0.12)); },
+  pounce() { this.play(() => { noise(0.18, 0.5, 1800); tone('sawtooth', 500, 180, 0.16, 0.08); }); },
+  count(n) { this.play(() => tone('sine', n ? 660 : 990, n ? 660 : 990, n ? 0.15 : 0.35, 0.3)); },
+  tick()   { this.play(() => tone('square', 1300, 1300, 0.04, 0.08)); },
+  ready()  { this.play(() => { tone('triangle', 880, 880, 0.08, 0.2); tone('triangle', 1320, 1320, 0.12, 0.2, 0.08); }); },
+  combo(x) { this.play(() => { const f = 520 * Math.pow(1.26, x); tone('triangle', f, f, 0.1, 0.25, 0.05); tone('triangle', f * 1.5, f * 1.5, 0.16, 0.22, 0.13); }); },
+  end()    { this.play(() => [784, 659, 523, 392].forEach((f, i) => tone('triangle', f, f, 0.22, 0.25, i * 0.16))); },
+  ability(k) {
+    this.play(() => {
+      if (k === 'ginger') { tone('sawtooth', 200, 900, 0.35, 0.12); noise(0.3, 0.3, 3000); }
+      else if (k === 'shadow') { tone('sine', 500, 120, 0.5, 0.25); }
+      else if (k === 'siamese') {           // a wobbly "mrrraow"
+        const ac = catchAudio, t = ac.currentTime;
+        const o = ac.createOscillator(), g = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(380, t); o.frequency.linearRampToValueAtTime(820, t + 0.25); o.frequency.linearRampToValueAtTime(420, t + 0.6);
+        lfo.frequency.value = 18; lg.gain.value = 25; lfo.connect(lg); lg.connect(o.frequency);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+        o.connect(g); g.connect(sfxBus);
+        o.start(t); lfo.start(t); o.stop(t + 0.7); lfo.stop(t + 0.7);
+        o.onended = () => g.disconnect();
+      } else { noise(0.25, 0.6, 900); tone('square', 220, 110, 0.2, 0.12); }
+    });
+  },
+};
+
+// background music: a short looping tune per level, played by a small step sequencer.
+// Each level has its own tempo, key (MIDI root note) and chord loop.
+const MUSIC = {
+  beach:     { bpm: 112, root: 60, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [5, 9, 12]], lead: 'triangle' },
+  garden:    { bpm: 100, root: 62, chords: [[0, 4, 7], [-3, 0, 4], [5, 9, 12], [7, 11, 14]], lead: 'sine' },
+  city:      { bpm: 124, root: 57, chords: [[0, 3, 7], [-4, 0, 3], [-2, 2, 5], [-5, -1, 2]], lead: 'square' },
+  kitchen:   { bpm: 118, root: 65, chords: [[0, 4, 7], [2, 5, 9], [5, 9, 12], [7, 11, 14]], lead: 'triangle' },
+  nightPark: { bpm: 88,  root: 57, chords: [[0, 3, 7], [5, 8, 12], [-2, 2, 5], [3, 7, 10]], lead: 'sine' },
+  house:     { bpm: 96,  root: 55, chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [7, 10, 14]], lead: 'triangle' },
+};
+const music = { step: 0, next: 0, playing: false };
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+function musicWanted() { return musicOn && (state === 'playing' || state === 'countdown'); }
+function updateMusic() {
+  if (!audioReady()) return;
+  const ac = catchAudio, want = musicWanted();
+  if (want !== music.playing) {
+    music.playing = want;
+    musicBus.gain.cancelScheduledValues(ac.currentTime);
+    musicBus.gain.setTargetAtTime(want ? 0.16 : 0, ac.currentTime, 0.15);
+    if (want) { music.next = ac.currentTime + 0.05; music.step = 0; }
+  }
+  if (!music.playing) return;
+  const song = MUSIC[currentLevel] || MUSIC.beach, sixteenth = 60 / song.bpm / 4;
+  // schedule notes a little ahead so frame hiccups don't make the music stutter
+  while (music.next < ac.currentTime + 0.15) {
+    const s = music.step % 64, chord = song.chords[Math.floor(s / 16)], when = music.next - ac.currentTime;
+    if (s % 8 === 0) tone('triangle', midi(song.root - 12 + chord[0]), midi(song.root - 12 + chord[0]), sixteenth * 6, 0.5, when, musicBus);
+    if (s % 8 === 4) tone('triangle', midi(song.root - 12 + chord[2] - 12), midi(song.root - 12 + chord[2] - 12), sixteenth * 3, 0.35, when, musicBus);
+    if (s % 2 === 0) {                                     // arpeggio up and down the chord
+      const arp = [0, 1, 2, 1][(s / 2) % 4];
+      const n = song.root + chord[arp] + (s % 16 >= 8 ? 12 : 0);
+      tone(song.lead, midi(n), midi(n), sixteenth * 1.6, song.lead === 'square' ? 0.08 : 0.18, when, musicBus);
+    }
+    if (s % 4 === 2) noise(0.05, 0.12, 7000, when, musicBus);   // soft hi-hat
+    music.next += sixteenth; music.step++;
+  }
+}
+// pause-screen toggles
+const audioBtns = document.createElement('p');
+audioBtns.innerHTML = '<button class="btn secondary" id="musicBtn"></button><button class="btn secondary" id="sfxBtn"></button>';
+document.querySelector('#paused .panel').appendChild(audioBtns);
+const musicBtn = audioBtns.querySelector('#musicBtn'), sfxBtn = audioBtns.querySelector('#sfxBtn');
+function setAudioButtons() {
+  musicBtn.textContent = 'Music: ' + (musicOn ? 'On' : 'Off') + ' [M]';
+  sfxBtn.textContent = 'Sound effects: ' + (sfxOn ? 'On' : 'Off');
+  try { localStorage.setItem('catchase.music', musicOn ? 'on' : 'off'); localStorage.setItem('catchase.sfx', sfxOn ? 'on' : 'off'); } catch (e) {}
+}
+musicBtn.addEventListener('click', e => { e.target.blur(); musicOn = !musicOn; setAudioButtons(); });
+sfxBtn.addEventListener('click', e => { e.target.blur(); sfxOn = !sfxOn; setAudioButtons(); });
+window.addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat) { musicOn = !musicOn; setAudioButtons(); } });
+setAudioButtons();
+
+// last 10 seconds: a tick each second
+let lastTick = null;
+function updateTick() {
+  if (state !== 'playing') { lastTick = null; return; }
+  const n = Math.ceil(timeLeft);
+  if (n <= 10 && n !== lastTick && lastTick !== null) sfx.tick();
+  lastTick = n;
+}
+
+// touch screens: a Skill button next to Pounce
+(function () {
+  const ui = document.getElementById('touchUI');
+  if (!ui) return;
+  const b = document.createElement('div');
+  b.id = 'tSkill'; b.textContent = 'Skill';
+  ui.appendChild(b);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); useAbility(); });
+  abilityEl.querySelector('.ab-key').textContent = '';
+})();
+
+// styles for the new HUD pieces
+(function () {
+  const css = document.createElement('style');
+  css.textContent = `
+    .ability-pill { position: fixed; top: 102px; right: 16px; padding: 4px 14px !important; font-size: 15px; gap: 6px !important;
+      overflow: hidden; color: #fff; opacity: .55; transition: opacity .15s; }
+    .ability-pill.ready { opacity: 1; color: #9fe0ff; }
+    .ability-pill.active { opacity: 1; color: #fff; border-color: #9fe0ff; box-shadow: 0 0 14px rgba(159,224,255,.8); }
+    .ability-pill .ab-key { font-size: 12px; opacity: .8; }
+    .ability-pill .ab-fill { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #9fe0ff; transform-origin: left; }
+    #comboPill { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center;
+      background: rgba(20,24,32,.72); border: 2px solid #ffb340; border-radius: 14px; padding: 4px 16px 8px; overflow: hidden; }
+    #comboPill.on { display: flex; }
+    #comboPill.bump { animation: comboBump .35s ease-out; }
+    @keyframes comboBump { 0% { transform: translateX(-50%) scale(1.5); } 100% { transform: translateX(-50%) scale(1); } }
+    #comboPill .combo-mult { font-size: 30px; font-weight: 900; color: #ffb340; line-height: 1; }
+    #comboPill .combo-text { font-size: 11px; letter-spacing: .15em; color: #ffd27a; }
+    #comboPill .combo-bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: #ffb340; transform-origin: left; }
+    .choice .ab-desc { font-size: 12px; color: #c9cfdb; max-width: 156px; line-height: 1.3; }
+    .choice .ab-desc b { color: #9fe0ff; }
+    .compact .choice .ab-desc { display: none; }
+    #tSkill { right: max(24px, env(safe-area-inset-right)); bottom: max(150px, env(safe-area-inset-bottom)); width: 70px; height: 70px;
+      border-radius: 50%; background: rgba(159,224,255,.55); color: #222; font: 700 15px system-ui, sans-serif;
+      display: flex; align-items: center; justify-content: center; }
+    #paused .btn.secondary { margin: 6px 4px 0; font-size: 16px; padding: 10px 18px; }`;
+  document.head.appendChild(css);
+})();
+
+// called once per frame from the game loop
+function updateUpgrades(dt) {
+  if (state === 'playing') { updateCombo(dt); updateAbility(dt); }
+  updateTick();
+  updateMusic();
+}
+
 // ================= loop =================
 let last = performance.now(), clock = 0;
 function frame(now) {
@@ -3480,6 +3834,7 @@ function frame(now) {
   }
   // paused: timer, cat and mice all stay frozen
   if (state !== 'paused') fx.update(dt);
+  updateUpgrades(dt);
   updateCamera();
   updateMinimap();
   updatePaw(dt);
