@@ -2431,25 +2431,67 @@ function updateMinimap() {
   g.strokeRect(pad, pad, S - pad * 2, S - pad * 2);
   g.fillStyle = 'rgba(210, 210, 210, 0.75)';
   for (const o of obstacles) g.fillRect(mx(o.x - o.w / 2), mz(o.z - o.d / 2), o.w * k, o.d * k);
+  // mice: little top-down mouse icons, nose pointing where each one runs
   for (const m of mice) {
     if (!m.mesh.visible) continue;
-    g.fillStyle = minimapColor(m.mesh, '9a9a9a');
-    g.beginPath();
-    g.arc(mx(m.mesh.position.x), mz(m.mesh.position.z), 3, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = 'rgba(0, 0, 0, 0.6)'; g.lineWidth = 1; g.stroke();
+    drawMinimapMouse(g, mx(m.mesh.position.x), mz(m.mesh.position.z), m.mesh.rotation.y,
+                     minimapColor(m.mesh, '9a9a9a'));
   }
-  // cat: triangle pointing along catHeading (forward is (sin h, cos h) in x,z)
-  const p = cat.root.position, cx = mx(p.x), cz = mz(p.z);
-  const fx = Math.sin(catHeading), fz = Math.cos(catHeading);
-  const L = 7, W = 4.5;
-  g.fillStyle = '#' + new THREE.Color(CATS[catDef].fur).getHexString();
-  g.strokeStyle = '#fff'; g.lineWidth = 1.2;
+  // cat: a top-down cat (ears, body, tail) facing along catHeading, drawn last so it sits on top
+  const p = cat.root.position;
+  drawMinimapCat(g, mx(p.x), mz(p.z), catHeading, '#' + new THREE.Color(CATS[catDef].fur).getHexString());
+}
+// Map icons are drawn in a local frame where +x is "forward" and +y is the animal's left/right,
+// then rotated so forward matches the world heading (forward is (sin h, cos h) in x,z, and z points down the map).
+function minimapFrame(g, x, y, heading) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(Math.atan2(Math.cos(heading), Math.sin(heading)));
+}
+function drawMinimapMouse(g, x, y, heading, color) {
+  minimapFrame(g, x, y, heading);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  // tail: a thin curl behind the body
+  g.strokeStyle = 'rgba(255, 190, 200, 0.95)'; g.lineWidth = 1.1;
+  g.beginPath(); g.moveTo(-3.5, 0); g.quadraticCurveTo(-6.5, 2.8, -8.5, 0.6); g.stroke();
+  // body (teardrop: round rump, pointy nose) + two round ears
+  g.fillStyle = color; g.strokeStyle = 'rgba(0, 0, 0, 0.7)'; g.lineWidth = 0.9;
   g.beginPath();
-  g.moveTo(cx + fx * L, cz + fz * L);
-  g.lineTo(cx - fx * L * 0.6 + fz * W, cz - fz * L * 0.6 - fx * W);
-  g.lineTo(cx - fx * L * 0.6 - fz * W, cz - fz * L * 0.6 + fx * W);
+  g.moveTo(5.2, 0);
+  g.quadraticCurveTo(2.5, 3.2, -1.5, 2.9);
+  g.quadraticCurveTo(-4.4, 2.4, -4.4, 0);
+  g.quadraticCurveTo(-4.4, -2.4, -1.5, -2.9);
+  g.quadraticCurveTo(2.5, -3.2, 5.2, 0);
   g.closePath(); g.fill(); g.stroke();
+  for (const s of [-1, 1]) {
+    g.beginPath(); g.arc(1.4, s * 2.6, 1.7, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  // pink nose tip
+  g.fillStyle = '#ff8fa3';
+  g.beginPath(); g.arc(5.0, 0, 0.9, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+function drawMinimapCat(g, x, y, heading, color) {
+  minimapFrame(g, x, y, heading);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const tail = () => { g.beginPath(); g.moveTo(-5, 0); g.quadraticCurveTo(-10, -1, -10.5, 4); };
+  const shapes = () => {
+    g.beginPath();
+    g.ellipse(-1.5, 0, 5.2, 3.8, 0, 0, Math.PI * 2);                               // body
+    g.moveTo(8.8, 0); g.arc(5, 0, 3.8, 0, Math.PI * 2);                            // head
+    for (const s of [-1, 1]) { g.moveTo(5.2, s * 1.4); g.lineTo(8.8, s * 4.6); g.lineTo(3.6, s * 3.9); g.closePath(); } // ears
+  };
+  // white outline pass first, then the fur fill on top, so the whole cat reads as one shape
+  g.strokeStyle = '#fff';
+  g.lineWidth = 4; tail(); g.stroke();
+  g.lineWidth = 2.6; shapes(); g.stroke();
+  g.fillStyle = color; g.strokeStyle = color;
+  g.lineWidth = 1.6; tail(); g.stroke();
+  shapes(); g.fill('nonzero');
+  // eyes looking forward, so the facing direction reads at a glance
+  g.fillStyle = '#1b1b1b';
+  for (const s of [-1, 1]) { g.beginPath(); g.arc(6.6, s * 1.5, 0.85, 0, Math.PI * 2); g.fill(); }
+  g.restore();
 }
 
 // ===== pounce =====
