@@ -784,7 +784,7 @@ const fx = (() => {
   return { spawn, burst, update, clear };
 })();
 // dust color under the cat's paws on each map
-const LEVEL_DUST = { beach: 0xf0dca8, garden: 0xb89c6a, city: 0xc4c4c4, kitchen: 0xffffff, nightPark: 0x8a9a7a, house: 0xeae2d2 };
+const LEVEL_DUST = { beach: 0xf0dca8, garden: 0xb89c6a, city: 0xc4c4c4, kitchen: 0xffffff, nightPark: 0x8a9a7a, house: 0xeae2d2, office: 0xc8ccd4 };
 function dustColor() { return LEVEL_DUST[currentLevel] || 0xdddddd; }
 function catchBurst(x, y, z, kind) {
   const colors = kind === 'golden' ? [0xffd700, 0xfff2a0, 0xffffff] : kind === 'cheese' ? [0xffd84a, 0xffffff, 0xffb340] : [0xffffff, 0xffe066, 0x9fd8ff];
@@ -1568,13 +1568,14 @@ const LEVEL_SUN = {
   garden: [0xfff4dc, 0.9],
   city:   [0xe4ecff, 0.85],   // cool, slightly overcast
   house:  [0xfff0d8, 0.85],
+  office: [0xf4f6ff, 0.85],
 };
 
 // ================= hide & seek maps =================
 // Indoor maps with more than one floor. Floors, walls, table tops and the roof
 // are all obstacles; floating ones set o.y0 (their bottom).
 const HOUSE_FLOOR = 3.6;               // height of the upstairs floor
-const HS_MAPS = { house: { name: 'House' } };
+const HS_MAPS = { house: { name: 'House' }, office: { name: 'Office' } };
 // where mice can hide: [x, z, floor height]
 const HS_SPOTS = {
   house: [
@@ -1586,8 +1587,21 @@ const HS_SPOTS = {
     [11.35, -2.0, HOUSE_FLOOR], [-9.4, 8, HOUSE_FLOOR], [-4.6, 2.1, HOUSE_FLOOR], [0, 1.9, HOUSE_FLOOR],
     [11.35, 2.0, HOUSE_FLOOR], [-3.3, 8.1, HOUSE_FLOOR],
   ],
+  office: [
+    // downstairs: meeting room, copy room, break room, open-plan desks, lobby
+    [-8.3, -5, 0], [-11.2, -8.3, 0], [-3.8, -8.3, 0], [-2.0, -3.1, 0], [-0.3, -5.5, 0], [1.45, -8.3, 0],
+    [5.75, -3.8, 0], [9.3, -2.85, 0], [11.2, -8.2, 0], [2.7, -1.3, 0], [-7.2, 3.6, 0], [-4.8, 3.6, 0],
+    [-7.5, 9.35, 0], [-11.35, 3.85, 0], [-11.4, 7.6, 0], [-1.25, 7.3, 0], [1.55, 9.45, 0],
+    // upstairs: big office, small office, server room, lounge, cubicles
+    [-8.9, -6.0, HOUSE_FLOOR], [-10.5, -0.6, HOUSE_FLOOR], [-10.35, -9.4, HOUSE_FLOOR], [-1.5, -8.7, HOUSE_FLOOR],
+    [-2.35, -4.0, HOUSE_FLOOR], [0.95, -8.45, HOUSE_FLOOR], [7.2, -9.4, HOUSE_FLOOR], [7.0, -4.5, HOUSE_FLOOR],
+    [9.55, -1.5, HOUSE_FLOOR], [9.3, -9.4, HOUSE_FLOOR], [-8.6, 5.2, HOUSE_FLOOR], [-7.0, 5.0, HOUSE_FLOOR],
+    [-10.0, 1.7, HOUSE_FLOOR], [-11.35, 7.0, HOUSE_FLOOR], [-10.4, 9.4, HOUSE_FLOOR], [2.0, 4.0, HOUSE_FLOOR],
+    [3.0, 6.0, HOUSE_FLOOR], [4.25, 0.5, HOUSE_FLOOR], [-1.8, 8.4, HOUSE_FLOOR], [7.7, 4.0, HOUSE_FLOOR],
+  ],
 };
-const HS_SPAWN = { house: { x: 8, z: 4, heading: -Math.PI / 2 } };   // front hall, facing into the house
+const HS_SPAWN = { house: { x: 8, z: 4, heading: -Math.PI / 2 },     // front hall, facing into the house
+                   office: { x: 7, z: 5, heading: -Math.PI / 2 } };  // lobby, facing the reception desk
 
 // a solid box from (x0,y0,z0) to (x1,y1,z1); returns the mesh
 function solid(x0, x1, z0, z1, y0, y1, color, opts = {}) {
@@ -1878,6 +1892,992 @@ LEVEL_BUILDERS.house = function buildHouse() {
   }
 };
 
+// ---------- Office: a two-floor office building ----------
+// Same footprint and floor height as the House, so the stairs and floor logic match.
+// Downstairs: lobby, open-plan desks, glass meeting room, copy room, break room.
+// Upstairs: two private offices, server & storage room, games lounge, cubicles.
+// Painted textures for the office (made once, then shared between loads)
+var OFFICE_TEX = null;   // var, not let: the menu previews build this map before this line runs
+function officeTextures() {
+  if (OFFICE_TEX) return OFFICE_TEX;
+  const T = {};
+  const speckle = (g, w, h, n, cols, s = 2) => {
+    for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect(Math.random() * w, Math.random() * h, s, s); }
+  };
+  // carpet tiles: 4 x 4 tiles, the pile turned a quarter on every other one, flecked fibres and seams
+  const carpet = (base, light, dark, fleck) => makeCanvasTexture(512, 512, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      const x0 = i * 128, y0 = j * 128, turned = (i + j) % 2;
+      g.save(); g.beginPath(); g.rect(x0, y0, 128, 128); g.clip();
+      g.fillStyle = turned ? 'rgba(255,255,255,.03)' : 'rgba(0,0,0,.04)'; g.fillRect(x0, y0, 128, 128);
+      g.lineWidth = 1;
+      for (let k = 0; k < 1100; k++) {
+        const x = x0 + Math.random() * 128, y = y0 + Math.random() * 128, len = 2 + Math.random() * 4;
+        g.strokeStyle = Math.random() < 0.5 ? light : dark; g.globalAlpha = 0.2 + Math.random() * 0.35;
+        g.beginPath(); g.moveTo(x, y); if (turned) g.lineTo(x, y + len); else g.lineTo(x + len, y); g.stroke();
+      }
+      g.globalAlpha = 1; g.fillStyle = 'rgba(0,0,0,.07)';
+      for (let r = 0; r < 128; r += 6) if (turned) g.fillRect(x0 + r, y0, 2, 128); else g.fillRect(x0, y0 + r, 128, 2);   // pile rows
+      g.restore();
+      g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0, y0, 128, 1.5); g.fillRect(x0, y0, 1.5, 128);                     // seams
+    }
+    speckle(g, w, h, 1600, ['rgba(255,255,255,.16)', 'rgba(0,0,0,.16)', fleck]);
+  });
+  T.carpetBlue = carpet('#56657a', '#7d8ca2', '#3a4658', 'rgba(220,180,90,.3)');
+  T.carpetWarm = carpet('#8a7462', '#a99480', '#5e4c3e', 'rgba(150,60,40,.3)');
+  T.carpetTeal = carpet('#3f7f80', '#65a5a4', '#2a5556', 'rgba(255,210,90,.35)');
+  // polished marble slabs with wandering grey veins
+  T.marble = makeCanvasTexture(512, 512, (g, w, h) => {
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const x0 = i * 256, y0 = j * 256;
+      const gr = g.createLinearGradient(x0, y0, x0 + 256, y0 + 256);
+      gr.addColorStop(0, '#ece6da'); gr.addColorStop(1, (i + j) % 2 ? '#d8cfbe' : '#e2dacb');
+      g.fillStyle = gr; g.fillRect(x0, y0, 256, 256);
+      g.save(); g.beginPath(); g.rect(x0, y0, 256, 256); g.clip();
+      for (let v = 0; v < 7; v++) {
+        let x = x0 + Math.random() * 256, y = y0 + Math.random() * 256, a = Math.random() * Math.PI * 2;
+        g.strokeStyle = `rgba(100,90,82,${0.2 + Math.random() * 0.35})`; g.lineWidth = 0.5 + Math.random() * 1.6;
+        g.beginPath(); g.moveTo(x, y);
+        for (let s = 0; s < 45; s++) { a += rand(-0.45, 0.45); x += Math.cos(a) * 7; y += Math.sin(a) * 7; g.lineTo(x, y); }
+        g.stroke();
+      }
+      g.restore();
+      g.fillStyle = 'rgba(80,72,64,.4)'; g.fillRect(x0, y0, 256, 2); g.fillRect(x0, y0, 2, 256);
+    }
+    speckle(g, w, h, 900, ['rgba(255,255,255,.5)', 'rgba(120,110,100,.2)'], 1.5);
+  });
+  // break room vinyl tiles: two-tone checker, each tile chipped with coloured specks
+  T.vinyl = makeCanvasTexture(512, 512, (g, w, h) => {
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      const x0 = i * 64, y0 = j * 64, alt = (i + j) % 2;
+      g.fillStyle = alt ? '#c9d6c0' : '#ece6d6'; g.fillRect(x0, y0, 64, 64);
+      for (let k = 0; k < 90; k++) {
+        g.fillStyle = alt ? ['#a8b8a0', '#e8f0e0', '#8a9a84'][k % 3] : ['#d8d0bc', '#fffaf0', '#b8ae98'][k % 3];
+        g.fillRect(x0 + Math.random() * 62, y0 + Math.random() * 62, rand(1, 3.5), rand(1, 2.5));
+      }
+      const sh = g.createLinearGradient(x0, y0, x0 + 64, y0 + 64); sh.addColorStop(0, 'rgba(255,255,255,.18)'); sh.addColorStop(1, 'rgba(0,0,0,.05)');
+      g.fillStyle = sh; g.fillRect(x0, y0, 64, 64);
+      g.fillStyle = 'rgba(60,60,50,.35)'; g.fillRect(x0, y0, 64, 1); g.fillRect(x0, y0, 1, 64);
+    }
+  });
+  // sealed concrete: mottled grey, hairline cracks, saw-cut joints
+  T.concrete = makeCanvasTexture(512, 512, (g, w, h) => {
+    g.fillStyle = '#9a9a96'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = rand(20, 70);
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const v = Math.random() < 0.5 ? '255,255,255' : '40,40,40';
+      gr.addColorStop(0, `rgba(${v},.08)`); gr.addColorStop(1, `rgba(${v},0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    speckle(g, w, h, 4000, ['rgba(60,60,58,.25)', 'rgba(230,230,225,.25)'], 1.5);
+    g.strokeStyle = 'rgba(50,50,48,.35)'; g.lineWidth = 0.8;
+    for (let c = 0; c < 4; c++) {
+      let x = Math.random() * w, y = Math.random() * h, a = Math.random() * 6.3;
+      g.beginPath(); g.moveTo(x, y);
+      for (let s = 0; s < 18; s++) { a += rand(-0.7, 0.7); x += Math.cos(a) * 6; y += Math.sin(a) * 6; g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(40,40,38,.45)'; g.fillRect(0, 255, w, 2); g.fillRect(255, 0, 2, h); g.fillRect(0, 0, w, 1); g.fillRect(0, 0, 1, h);
+  });
+  // suspended ceiling: 2 x 2 fissured acoustic tiles in a white T-bar grid
+  T.ceiling = makeCanvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#efeee9'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2800; i++) {
+      g.fillStyle = `rgba(95,95,88,${0.1 + Math.random() * 0.25})`;
+      const x = Math.random() * w, y = Math.random() * h;
+      if (Math.random() < 0.6) g.fillRect(x, y, 1.4, 1.4); else g.fillRect(x, y, rand(2, 6), 1);
+    }
+    for (let k = 0; k <= 2; k++) {
+      g.fillStyle = '#cfcdc6'; g.fillRect(k * 128 - 3, 0, 6, h); g.fillRect(0, k * 128 - 3, w, 6);
+      g.fillStyle = '#fafaf8'; g.fillRect(k * 128 - 1, 0, 2, h); g.fillRect(0, k * 128 - 1, w, 2);
+    }
+  });
+  // wood: long grain lines with a few cathedral arches
+  const wood = (base, dark) => makeCanvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 80; i++) {
+      const y = Math.random() * h;
+      g.strokeStyle = `rgba(${dark},${0.06 + Math.random() * 0.22})`; g.lineWidth = 0.5 + Math.random() * 2;
+      g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + rand(-6, 6), w * 0.7, y + rand(-6, 6), w, y + rand(-2, 2)); g.stroke();
+    }
+    g.lineWidth = 1;
+    for (let a = 0; a < 3; a++) {
+      const cx = Math.random() * w, cy = Math.random() * h;
+      for (let r = 4; r < 36; r += 4) { g.strokeStyle = `rgba(${dark},.13)`; g.beginPath(); g.ellipse(cx, cy, r * 3.2, r * 0.55, 0, 0, Math.PI * 2); g.stroke(); }
+    }
+  });
+  T.walnut = wood('#6e4729', '45,24,10');
+  T.oak = wood('#cfa978', '115,78,40');
+  T.maple = wood('#e6cfa6', '150,110,60');
+  // woven fabric (chairs, sofas, cubicle walls); light grey so the material colour tints it
+  T.fabric = makeCanvasTexture(128, 128, (g, w, h) => {
+    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+      g.fillStyle = ((x + y) / 2) % 2 ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.12)'; g.fillRect(x, y, 2, 2);
+    }
+    speckle(g, w, h, 500, ['rgba(255,255,255,.3)', 'rgba(0,0,0,.2)'], 1);
+  });
+  T.fabric.wrapS = T.fabric.wrapT = THREE.RepeatWrapping; T.fabric.repeat.set(2, 2);
+  // brushed steel
+  T.steel = makeCanvasTexture(128, 128, (g, w, h) => {
+    g.fillStyle = '#c4c8cc'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '60,64,70'},${Math.random() * 0.15})`; g.fillRect(0, Math.random() * h, w, 1); }
+  });
+  // computer screens
+  const screen = draw => makeCanvasTexture(128, 80, draw);
+  T.screens = [
+    screen((g, w, h) => {      // spreadsheet
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#1e7a46'; g.fillRect(0, 0, w, 9);
+      g.fillStyle = '#e8eef0'; g.fillRect(0, 9, w, 6);
+      g.strokeStyle = '#d0d6da'; g.lineWidth = 0.5;
+      for (let y = 15; y < h; y += 5) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+      for (let x = 0; x < w; x += 18) { g.beginPath(); g.moveTo(x, 9); g.lineTo(x, h); g.stroke(); }
+      g.fillStyle = '#556';
+      for (let y = 16; y < h - 2; y += 5) for (let x = 2; x < w; x += 18) g.fillRect(x, y + 1, rand(5, 14), 2);
+      for (let i = 0; i < 5; i++) { g.fillStyle = ['#3a7ad8', '#e8a030', '#3aa85a'][i % 3]; g.fillRect(84 + i * 7, 70 - i * 6, 5, 8 + i * 6); }
+    }),
+    screen((g, w, h) => {      // code editor
+      g.fillStyle = '#1e2230'; g.fillRect(0, 0, w, h); g.fillStyle = '#2a3042'; g.fillRect(0, 0, 14, h);
+      let y = 4;
+      while (y < h - 3) {
+        const ind = 18 + Math.floor(Math.random() * 3) * 6; let x = ind;
+        while (x < ind + rand(20, 90)) { const l = rand(4, 16); g.fillStyle = ['#c792ea', '#82aaff', '#c3e88d', '#f78c6c', '#a6accd'][Math.floor(Math.random() * 5)]; g.fillRect(x, y, l, 2); x += l + 3; }
+        g.fillStyle = '#4a5068'; g.fillRect(3, y, 7, 2);
+        y += 5;
+      }
+    }),
+    screen((g, w, h) => {      // sales dashboard
+      g.fillStyle = '#f4f6fa'; g.fillRect(0, 0, w, h); g.fillStyle = '#2a3a6a'; g.fillRect(0, 0, w, 8);
+      g.fillStyle = '#ffffff'; g.fillRect(4, 12, 74, 64); g.fillRect(82, 12, 42, 30); g.fillRect(82, 46, 42, 30);
+      g.strokeStyle = '#3a7ad8'; g.lineWidth = 2; g.beginPath(); g.moveTo(8, 66);
+      for (let i = 1; i <= 8; i++) g.lineTo(8 + i * 8, 66 - i * 5 + rand(-6, 6)); g.stroke();
+      const c = [103, 27]; let a0 = 0;
+      for (const [f, col] of [[0.45, '#3a7ad8'], [0.3, '#e8a030'], [0.25, '#3aa85a']]) { g.fillStyle = col; g.beginPath(); g.moveTo(...c); g.arc(...c, 12, a0, a0 + f * Math.PI * 2); g.fill(); a0 += f * Math.PI * 2; }
+      g.fillStyle = '#2a3a6a'; g.font = 'bold 14px sans-serif'; g.fillText('+24%', 86, 66);
+    }),
+    screen((g, w, h) => {      // inbox
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#2b6fd6'; g.fillRect(0, 0, w, 8); g.fillStyle = '#eef2f8'; g.fillRect(0, 8, 30, h);
+      for (let i = 0; i < 6; i++) { g.fillStyle = '#9aa6b8'; g.fillRect(4, 13 + i * 8, 20, 3); }
+      for (let i = 0; i < 9; i++) {
+        const y = 11 + i * 7.5;
+        if (i < 3) { g.fillStyle = '#2b6fd6'; g.fillRect(33, y + 1, 2, 2); }
+        g.fillStyle = i < 3 ? '#223' : '#778'; g.fillRect(38, y, rand(20, 30), 2); g.fillStyle = '#aab'; g.fillRect(72, y, rand(30, 50), 2);
+      }
+    }),
+    screen((g, w, h) => {      // screensaver: a paw print
+      const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#203a78'); gr.addColorStop(1, '#3a9ad9'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,.85)';
+      g.beginPath(); g.ellipse(64, 48, 14, 11, 0, 0, Math.PI * 2); g.fill();
+      for (const [x, y] of [[46, 32], [56, 24], [72, 24], [82, 32]]) { g.beginPath(); g.ellipse(x, y, 5, 6.5, 0, 0, Math.PI * 2); g.fill(); }
+    }),
+  ];
+  // whiteboard: a flowchart, a bar chart and a cat doodle in marker
+  T.whiteboard = makeCanvasTexture(256, 128, (g, w, h) => {
+    g.fillStyle = '#fbfbf8'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(160,170,180,.12)'; for (let i = 0; i < 6; i++) g.fillRect(rand(0, w), rand(0, h), rand(30, 80), rand(4, 10));   // old smudges
+    g.lineWidth = 2; g.lineCap = 'round';
+    g.strokeStyle = '#2a5ad8';
+    for (const [x, y] of [[14, 14], [14, 54], [14, 94]]) g.strokeRect(x, y, 46, 22);
+    g.beginPath(); g.moveTo(37, 36); g.lineTo(37, 54); g.moveTo(37, 76); g.lineTo(37, 94); g.stroke();
+    g.strokeStyle = '#222'; g.lineWidth = 1.5;
+    for (const [x, y] of [[18, 22], [18, 62], [18, 102]]) { g.beginPath(); g.moveTo(x, y); for (let i = 0; i < 5; i++) g.lineTo(x + 6 + i * 7, y + rand(-2, 2)); g.stroke(); }
+    g.strokeStyle = '#d83a3a'; g.lineWidth = 2; g.beginPath(); g.moveTo(86, 110); g.lineTo(86, 20); g.moveTo(86, 110); g.lineTo(168, 110); g.stroke();
+    for (let i = 0; i < 5; i++) g.strokeRect(94 + i * 15, 108 - (20 + i * 15), 9, 20 + i * 15);
+    g.strokeStyle = '#2a9a4a'; g.beginPath(); g.moveTo(98, 84); g.quadraticCurveTo(130, 70, 160, 22); g.stroke();
+    g.strokeStyle = '#222'; g.lineWidth = 2;             // cat doodle
+    g.beginPath(); g.arc(212, 64, 22, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(194, 52); g.lineTo(196, 32); g.lineTo(206, 44); g.moveTo(218, 44); g.lineTo(228, 32); g.lineTo(230, 52); g.stroke();
+    g.fillStyle = '#222'; g.beginPath(); g.arc(204, 60, 2.5, 0, 7); g.arc(220, 60, 2.5, 0, 7); g.fill();
+    g.beginPath(); g.moveTo(212, 68); g.lineTo(208, 72); g.moveTo(212, 68); g.lineTo(216, 72);
+    for (const s of [-1, 1]) { g.moveTo(212 + s * 8, 70); g.lineTo(212 + s * 26, 66); g.moveTo(212 + s * 8, 73); g.lineTo(212 + s * 26, 76); }
+    g.stroke();
+  });
+  // cork board with pinned notes and photos
+  T.cork = makeCanvasTexture(160, 112, (g, w, h) => {
+    g.fillStyle = '#b8895a'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, 2200, ['rgba(90,55,25,.45)', 'rgba(230,190,140,.45)', 'rgba(60,35,15,.35)'], 1.5);
+    for (let i = 0; i < 9; i++) {
+      const x = 8 + (i % 3) * 50 + rand(-4, 4), y = 8 + Math.floor(i / 3) * 34 + rand(-3, 3);
+      g.save(); g.translate(x + 18, y + 13); g.rotate(rand(-0.15, 0.15));
+      g.fillStyle = ['#fff7a0', '#ffd0e0', '#c8f0ff', '#ffffff', '#d8ffc8'][i % 5]; g.fillRect(-18, -13, 36, 26);
+      g.fillStyle = 'rgba(60,60,80,.55)'; for (let l = 0; l < 3; l++) g.fillRect(-14, -7 + l * 6, rand(16, 28), 1.5);
+      g.fillStyle = ['#d83a3a', '#3a7ad8', '#3aa85a'][i % 3]; g.beginPath(); g.arc(0, -10, 2.5, 0, 7); g.fill();
+      g.restore();
+    }
+  });
+  // company sign for the lobby
+  T.logo = makeCanvasTexture(512, 192, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#ffb340';
+    g.beginPath(); g.ellipse(86, 112, 34, 27, 0, 0, Math.PI * 2); g.fill();
+    for (const [x, y] of [[44, 74], [70, 52], [102, 52], [128, 74]]) { g.beginPath(); g.ellipse(x, y, 12, 15, 0, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#ffffff'; g.font = 'bold 64px sans-serif'; g.textBaseline = 'middle';
+    g.fillText('WHISKER', 160, 72); g.font = '40px sans-serif'; g.fillStyle = '#ffd27a'; g.fillText('W O R K S', 164, 132);
+  });
+  // server rack front: rows of drive bays and patch panels
+  T.rack = makeCanvasTexture(64, 128, (g, w, h) => {
+    g.fillStyle = '#16181c'; g.fillRect(0, 0, w, h);
+    for (let y = 4; y < h - 4; y += 9) {
+      g.fillStyle = y % 2 ? '#2a2e36' : '#23262d'; g.fillRect(4, y, w - 8, 7);
+      for (let x = 7; x < w - 12; x += 5) { g.fillStyle = '#3a3f4a'; g.fillRect(x, y + 1.5, 3, 4); }
+      g.fillStyle = Math.random() < 0.7 ? '#3aff6a' : '#ffb030'; g.fillRect(w - 10, y + 2, 2, 2);
+      g.fillStyle = '#3a8aff'; g.fillRect(w - 7, y + 2, 2, 2);
+    }
+  });
+  // vending machine: a window full of snacks and a keypad
+  T.vending = makeCanvasTexture(128, 224, (g, w, h) => {
+    g.fillStyle = '#c8283a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff'; g.font = 'bold 18px sans-serif'; g.fillText('SNACKS', 14, 22);
+    g.fillStyle = '#20242c'; g.fillRect(8, 30, 84, 170);
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 4; c++) {
+        g.fillStyle = ['#ffd23f', '#3a7ad8', '#e85a2a', '#3aa85a', '#d84a8a', '#f4f0e0'][(r * 4 + c * 3) % 6];
+        g.fillRect(12 + c * 20, 36 + r * 33, 15, 22); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(13 + c * 20, 37 + r * 33, 4, 20);
+      }
+      g.fillStyle = '#8a8e96'; g.fillRect(10, 60 + r * 33, 80, 2);
+    }
+    g.fillStyle = 'rgba(200,230,255,.12)'; g.fillRect(8, 30, 30, 170);
+    g.fillStyle = '#2a2e36'; g.fillRect(98, 40, 24, 70);
+    for (let i = 0; i < 12; i++) { g.fillStyle = '#c8ccd4'; g.fillRect(101 + (i % 3) * 7, 60 + Math.floor(i / 3) * 10, 5, 7); }
+    g.fillStyle = '#3aff6a'; g.fillRect(101, 45, 18, 8);
+    g.fillStyle = '#1a1a1e'; g.fillRect(14, 204, 72, 14);
+  });
+  // arcade screen: a pixel cat chasing pixel mice
+  T.arcade = makeCanvasTexture(64, 64, (g, w, h) => {
+    g.fillStyle = '#0a0a2a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#2a2aa8'; for (let i = 0; i < 8; i++) { g.fillRect(0, i * 8 + 7, w, 1); g.fillRect(i * 8 + 7, 0, 1, h); }
+    g.fillStyle = '#ff9a2e'; g.fillRect(10, 30, 10, 7); g.fillRect(10, 27, 3, 3); g.fillRect(17, 27, 3, 3); g.fillRect(20, 31, 4, 2);
+    g.fillStyle = '#c8c8c8'; for (const x of [34, 46, 56]) { g.fillRect(x, 32, 5, 4); g.fillRect(x + 5, 34, 2, 1); }
+    g.fillStyle = '#ffd23f'; for (let i = 0; i < 6; i++) g.fillRect(4 + i * 10, 52, 2, 2);
+    g.fillStyle = '#ffffff'; g.fillRect(3, 3, 14, 3); g.fillRect(46, 3, 15, 3);
+  });
+  T.marquee = makeCanvasTexture(128, 32, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#ff3a8a'); gr.addColorStop(1, '#3a8aff'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff'; g.font = 'bold 20px sans-serif'; g.fillText('MOUSE RUN', 8, 23);
+  });
+  // ping-pong table top
+  T.pingpong = makeCanvasTexture(256, 144, (g, w, h) => {
+    g.fillStyle = '#1f5a8a'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, 1200, ['rgba(255,255,255,.06)', 'rgba(0,0,0,.08)'], 1.5);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, 4); g.fillRect(0, h - 4, w, 4); g.fillRect(0, 0, 4, h); g.fillRect(w - 4, 0, 4, h); g.fillRect(0, h / 2 - 1, w, 2);
+  });
+  // patterned rug (executive office)
+  T.rug = makeCanvasTexture(256, 176, (g, w, h) => {
+    g.fillStyle = '#7a2a2a'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#e8c870'; g.lineWidth = 6; g.strokeRect(10, 10, w - 20, h - 20);
+    g.strokeStyle = '#1e3a5a'; g.lineWidth = 10; g.strokeRect(24, 24, w - 48, h - 48);
+    g.fillStyle = '#e8c870'; g.beginPath(); g.ellipse(w / 2, h / 2, 46, 30, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#7a2a2a'; g.beginPath(); g.ellipse(w / 2, h / 2, 34, 20, 0, 0, Math.PI * 2); g.fill();
+    for (const [x, y] of [[50, 48], [w - 50, 48], [50, h - 48], [w - 50, h - 48]]) { g.fillStyle = '#e8c870'; g.beginPath(); g.moveTo(x, y - 10); g.lineTo(x + 10, y); g.lineTo(x, y + 10); g.lineTo(x - 10, y); g.fill(); }
+    speckle(g, w, h, 3000, ['rgba(0,0,0,.1)', 'rgba(255,255,255,.06)'], 2);
+  });
+  // welcome mat
+  T.mat = makeCanvasTexture(192, 96, (g, w, h) => {
+    g.fillStyle = '#4a3a2e'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, 2500, ['rgba(0,0,0,.25)', 'rgba(200,170,120,.2)'], 1.5);
+    g.strokeStyle = '#c8a46a'; g.lineWidth = 4; g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = '#d8b47a'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('WELCOME', w / 2, h / 2 + 1);
+  });
+  // poster art: simple shapes on bright grounds
+  T.posters = [0, 1, 2, 3].map(seed => makeCanvasTexture(64, 88, (g, w, h) => {
+    const pal = [['#ffd23f', '#e85a2a', '#2a3a6a'], ['#9fd8f5', '#3a7ad8', '#ffffff'], ['#2a2a30', '#3aff9a', '#ff3a8a'], ['#f4e8d0', '#3aa85a', '#d84a3a']][seed];
+    g.fillStyle = pal[0]; g.fillRect(0, 0, w, h);
+    g.fillStyle = pal[1]; g.beginPath(); g.arc(w / 2, h * 0.42, 20 - seed * 2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = pal[2]; g.fillRect(8, h * 0.72, w - 16, 4); g.fillRect(14, h * 0.8, w - 28, 3);
+    if (seed % 2) { g.fillStyle = pal[2]; g.beginPath(); g.moveTo(10, h * 0.62); g.lineTo(w / 2, h * 0.2); g.lineTo(w - 10, h * 0.62); g.fill(); }
+  }));
+  OFFICE_TEX = T;
+  return T;
+}
+
+LEVEL_BUILDERS.office = function buildOffice() {
+  const F = HOUSE_FLOOR, SLAB = F - 0.2, TOP = 7.3;
+  const T = officeTextures();
+  scene.background = new THREE.Color(0xa8cbe6);
+  scene.fog = new THREE.Fog(0xa8cbe6, 60, 140);
+  hemi.color.set(0xffffff); hemi.groundColor.set(0xaaa8a0);
+  hemi.intensity *= 0.85; sun.intensity *= 0.7;      // indoors: softer light (restored on the next level load)
+  // grass, and a pavement apron around the building
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), mat(0x6fae55));
+  yard.rotation.x = -Math.PI / 2; yard.position.y = -0.03; yard.receiveShadow = true; levelGroup.add(yard);
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(30, 26), pmat(0xc4c0b6, 0.95));
+  apron.rotation.x = -Math.PI / 2; apron.position.y = -0.015; apron.receiveShadow = true; levelGroup.add(apron);
+
+  // ---- shared materials ----
+  const texMat = (map, rough = 0.8, extra) => new THREE.MeshStandardMaterial(Object.assign({ map, roughness: rough, metalness: 0 }, extra));
+  const walnut = texMat(T.walnut, 0.45), oak = texMat(T.oak, 0.5), maple = texMat(T.maple, 0.55);
+  const steel = texMat(T.steel, 0.35, { metalness: 0.5 });
+  const fabMats = new Map();
+  const fabric = c => { if (!fabMats.has(c)) fabMats.set(c, texMat(T.fabric, 0.95, { color: c })); return fabMats.get(c); };
+  const glass = new THREE.MeshStandardMaterial({ color: 0xbfe2f2, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false });
+  const BLACK = 0x1c1d22, GREY = 0x5a5e66, METAL = 0x9aa0a8;
+  const black = pmat(BLACK, 0.5), metal = pmat(METAL, 0.3, { metalness: 0.6 });
+  const screenMats = T.screens.map(t => new THREE.MeshBasicMaterial({ map: t }));
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfafcff });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x3aff6a });
+
+  // ---- building helpers ----
+  const D = new THREE.Group();          // static decoration, merged by material at the end
+  const put = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; D.add(o); return o; };
+  const rb = (w, h, d, c, x, y, z, r, rough = 0.8) => put(boxGeometry(w, h, d, r), typeof c === 'number' ? pmat(c, rough) : c, x, y, z);
+  // a local frame at (x, y, z) turned by ry: parts are placed in local coordinates (front = +z)
+  const at = (x, y, z, ry = 0) => {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    return (geo, m, lx, ly, lz, rx = 0) => {
+      const o = new THREE.Mesh(geo, typeof m === 'number' ? pmat(m, 0.8) : m);
+      o.position.set(x + lx * c + lz * s, y + ly, z - lx * s + lz * c);
+      o.rotation.order = 'YXZ'; o.rotation.set(rx, ry, 0);
+      D.add(o); return o;
+    };
+  };
+  const B = (w, h, d, r) => boxGeometry(w, h, d, r);
+  // collision box for a model facing ry (w = its width, d = its depth)
+  const turned = ry => Math.abs(Math.sin(ry)) > 0.5;
+  const fbox = (x, z, w, d, y0, y1, c, fy, ry = 0, shadow = true) =>
+    turned(ry) ? furniture(x, z, d, w, y0, y1, c, fy, shadow) : furniture(x, z, w, d, y0, y1, c, fy, shadow);
+  // collision only: the detailed model is drawn separately
+  const ghost = m => { levelGroup.remove(m); return m; };
+  // a flat textured patch of floor (or ceiling, facing down); `size` = metres per texture repeat
+  const patchMats = new Map();
+  const patch = (x0, x1, z0, z1, y, tex, size, rough = 0.9, down = false, parent = levelGroup) => {
+    const w = x1 - x0, d = z1 - z0, geo = new THREE.PlaneGeometry(w, d), uv = geo.attributes.uv;
+    const [su, sv] = Array.isArray(size) ? size : [size, size];
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / su, uv.getY(i) * d / sv);
+    const k = tex.uuid + rough;
+    if (!patchMats.has(k)) {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      // ceilings get no direct light: let them glow a little so they don't look grey
+      patchMats.set(k, texMat(tex, rough, tex === T.ceiling ? { emissive: 0x606060, emissiveMap: tex } : undefined));
+    }
+    const m = new THREE.Mesh(geo, patchMats.get(k));
+    m.rotation.x = down ? Math.PI / 2 : -Math.PI / 2; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    m.receiveShadow = !down; parent.add(m); return m;
+  };
+  // a picture on a wall: plane facing ry
+  const wallPic = (w, h, m, x, y, z, ry) => { const p = at(x, y, z, ry); return p(new THREE.PlaneGeometry(w, h), m, 0, 0, 0); };
+
+  // ---- floors ----
+  patch(-12, 0, 0, 10, 0, T.carpetBlue, 2);               // open-plan desks
+  patch(-12, 2, -10, 0, 0, T.carpetBlue, 2);              // meeting room and copy room
+  patch(0, 12, 0, 10, 0, T.marble, 2.4, 0.25);            // lobby
+  patch(2, 12, -10, 0, 0, T.vinyl, 2.4, 0.45);            // break room
+  // upstairs (on top of the slab)
+  const UP = F + 0.004;
+  patch(-12, 2, -10, 0, UP, T.carpetWarm, 2);             // private offices
+  patch(2, 12, -10, 0, UP, T.concrete, 4, 0.6);           // server & storage
+  patch(-12, -4, 0, 10, UP, T.carpetTeal, 2);             // lounge
+  patch(-4, 9.75, 0, 10, UP, T.carpetBlue, 2);            // cubicles
+  patch(9.75, 12, 0, 1.4, UP, T.carpetBlue, 2);
+  patch(9.75, 12, 8.6, 10, UP, T.carpetBlue, 2);
+
+  // ---- outer walls, both floors ----
+  const OUT = 0xdfe2e6, IN1 = 0xeeebe4, IN2 = 0xe4e9ec;
+  for (const [lo, hi] of [[0, SLAB], [F, TOP]]) {
+    wallRun(true, -10, -12.15, 12.15, lo, hi, OUT, [], 0.3);
+    wallRun(true, 10, -12.15, 12.15, lo, hi, OUT, [], 0.3);
+    wallRun(false, -12, -10, 10, lo, hi, OUT, [], 0.3);
+    wallRun(false, 12, -10, 10, lo, hi, OUT, [], 0.3);
+  }
+  // windows: glass on both faces with a dark frame and a mullion
+  const win = (a, wall, y) => {
+    const n0 = D.children.length;
+    const alongX = wall === 'n' || wall === 's';
+    const at0 = { n: -10, s: 10, w: -12, e: 12 }[wall];
+    for (const sd of [-1, 1]) {
+      const off = sd * 0.165;
+      const px = alongX ? a : at0 + off, pz = alongX ? at0 + off : a;
+      rb(alongX ? 2.0 : 0.03, 1.5, alongX ? 0.03 : 2.0, 0x9fd0ea, px, y, pz, 0, 0.1);           // flat parts: plain boxes, fewer triangles
+      rb(alongX ? 2.2 : 0.05, 0.1, alongX ? 0.05 : 2.2, 0x3a3e46, px, y - 0.78, pz, 0);          // sill
+      rb(alongX ? 2.2 : 0.05, 0.08, alongX ? 0.05 : 2.2, 0x3a3e46, px, y + 0.78, pz, 0);
+      for (const k of [-1, 0, 1]) rb(alongX ? 0.06 : 0.05, 1.5, alongX ? 0.05 : 0.06, 0x3a3e46, px + (alongX ? k * 1.03 : 0), y, pz + (alongX ? 0 : k * 1.03), 0);
+    }
+    for (let i = n0; i < D.children.length; i++) D.children[i].userData.noShadow = true;   // windows let the sun in
+  };
+  for (const [a, w] of [[-9.5, 'n'], [-5.5, 'n'], [6.5, 'n'], [-10, 's'], [-6, 's'], [-2, 's'], [3, 's'],
+                        [-8.6, 'w'], [-1.6, 'w'], [5.5, 'w'], [-2.5, 'e'], [5, 'e']]) win(a, w, 1.85);
+  for (const [a, w] of [[-10, 'n'], [-7, 'n'], [-2, 'n'], [10, 'n'], [-10, 's'], [-6, 's'], [1, 's'], [5, 's'],
+                        [-2.5, 'w'], [2.5, 'w'], [8.6, 'w'], [-5.3, 'e'], [5, 'e']]) win(a, w, F + 1.85);
+  // glass front doors (painted on the south wall) and a canopy over them
+  for (const sd of [-1, 1]) {
+    const z = 10 + sd * 0.165;
+    rb(1.8, 2.5, 0.03, 0x9fd0ea, 6.8, 1.25, z, 0.005, 0.1);
+    rb(1.9, 0.08, 0.05, 0x3a3e46, 6.8, 2.52, z, 0.01);
+    for (const k of [-1, 0, 1]) rb(0.07, 2.5, 0.05, 0x3a3e46, 6.8 + k * 0.92, 1.25, z, 0.01);
+    for (const k of [-1, 1]) rb(0.05, 0.4, 0.06, 0xd8dce0, 6.8 + k * 0.2, 1.2, z + sd * 0.04, 0.02);   // handles
+  }
+  rb(3, 0.12, 1.4, 0x3a3e46, 6.8, 2.9, 10.85, 0.03);
+
+  // ---- downstairs walls ----
+  // meeting room: glass on the open-plan side, with a door gap
+  for (const [x0, x1] of [[-11.85, -8], [-6, -3]]) {
+    const g = solid(x0, x1, -0.06, 0.06, 0, SLAB, 0xffffff, { r: 0.004 });
+    g.material = glass; g.renderOrder = 2;
+    for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / Math.round((x1 - x0) / 1.4)) rb(0.06, SLAB, 0.1, GREY, x, SLAB / 2, 0, 0.01);
+    rb(x1 - x0, 0.06, 0.1, GREY, (x0 + x1) / 2, 0.03, 0, 0.01);
+    rb(x1 - x0, 0.25, 0.13, 0xeef2f4, (x0 + x1) / 2, 1.3, 0, 0.004, 0.6).material = pmat(0xffffff, 0.6, { transparent: true, opacity: 0.55 });   // frosted band
+  }
+  solid(-8, -6, -0.08, 0.08, 3.1, SLAB, GREY);                           // over the door
+  wallRun(true, 0, -3, 11.85, 0, SLAB, IN1, [[-2.2, -0.6], [7, 9]]);    // copy room & break room | open plan & lobby
+  wallRun(false, -3, -9.85, -0.1, 0, SLAB, IN1, [[-2.6, -1.0]]);       // meeting | copy
+  wallRun(false, 2, -9.85, -0.1, 0, SLAB, IN1, [[-6, -4]]);            // copy | break
+  wallRun(false, 0, 0.1, 9.85, 0, SLAB, IN1, [[3, 5]]);                // open plan | lobby
+  solid(9.55, 9.75, 1.4, 9.85, 0, SLAB, 0xc9ced4);                     // wall beside the stairs
+
+  // stairs: 12 oak steps up along +z beside the east wall, with dark nosing
+  for (let i = 0; i < 12; i++) {
+    const z0 = 1.4 + i * 0.6;
+    solid(9.75, 11.85, z0, z0 + 0.6, 0, 0.3 * (i + 1), 0xffffff, { r: 0.01 }).material = oak;
+    rb(2.1, 0.03, 0.06, 0x2a2a2e, 10.8, 0.3 * (i + 1) + 0.005, z0 + 0.03, 0.01);
+  }
+  rb(0.05, 0.05, 8.05, METAL, 11.78, 2.85, 5.0, 0.02, 0.3).rotation.x = -Math.atan2(3.6, 7.2);   // handrail on the wall
+
+  // upstairs floor with a hole over the stairs, and the roof
+  const SLABC = 0xd0d4d8;
+  for (const [x0, x1, z0, z1] of [[-11.85, 11.85, -9.85, 1.4], [-11.85, 9.75, 1.4, 8.6], [-11.85, 11.85, 8.6, 9.85]]) {
+    solid(x0, x1, z0, z1, SLAB, F, SLABC);
+    patch(x0, x1, z0, z1, SLAB - 0.006, T.ceiling, 1.2, 0.95, true);     // ceiling tiles seen from downstairs
+  }
+  levelRoof = solid(-12.15, 12.15, -10.15, 10.15, TOP, TOP + 0.2, 0xf0f0ec);
+  levelRoof.visible = false; levelRoof.userData.keep = true;
+  levelRoof.material.emissive.setHex(0x5a5c5a);
+  patch(-11.85, 11.85, -9.85, 9.85, -0.106, T.ceiling, 1.2, 0.95, true, levelRoof);   // upstairs ceiling (drawn with the roof)
+  // glass railing around the stairwell
+  for (const [x0, x1, z0, z1] of [[9.62, 9.72, 1.4, 8.6], [9.72, 11.85, 1.3, 1.4]]) {
+    const g = solid(x0, x1, z0, z1, F, F + 1.0, 0xffffff, { r: 0.004 }); g.material = glass; g.renderOrder = 2;
+    rb(x1 - x0 + 0.04, 0.06, z1 - z0 + 0.04, METAL, (x0 + x1) / 2, F + 1.03, (z0 + z1) / 2, 0.025, 0.3);
+  }
+
+  // ---- upstairs walls ----
+  wallRun(true, 0, -11.85, 11.85, F, TOP, IN2, [[-9.5, -7.5], [-2.5, -0.5], [5, 7]]);
+  wallRun(false, -5, -9.85, -0.1, F, TOP, IN2);                          // office | office
+  wallRun(false, 2, -9.85, -0.1, F, TOP, IN2);                           // office | server room
+  wallRun(false, -4, 0.1, 9.85, F, TOP, IN2, [[3, 5]]);                  // lounge | cubicles
+
+  // ================= furniture models =================
+  const keyboard = (p, lz) => {
+    p(B(0.44, 0.025, 0.15, 0.008), 0x2a2b30, 0, 0.0125, lz);
+    p(B(0.4, 0.01, 0.11, 0.004), 0x55575e, 0, 0.03, lz);
+    p(B(0.07, 0.03, 0.1, 0.014), 0x2a2b30, 0.32, 0.015, lz);
+  };
+  let screenN = 0;
+  const monitor = (x, y, z, ry, kb = true, s = screenN++) => {
+    const p = at(x, y, z, ry);
+    p(new THREE.CylinderGeometry(0.12, 0.14, 0.02, 18), black, 0, 0.01, -0.05);
+    p(B(0.05, 0.3, 0.03, 0.01), black, 0, 0.16, -0.08);
+    p(B(0.64, 0.4, 0.04, 0.015), black, 0, 0.44, -0.04);
+    p(new THREE.PlaneGeometry(0.59, 0.35), screenMats[s % screenMats.length], 0, 0.44, -0.019);
+    if (kb) keyboard(p, 0.25);
+  };
+  const mug = (x, y, z, c) => { put(new THREE.CylinderGeometry(0.045, 0.04, 0.1, 14), pmat(c, 0.35), x, y + 0.05, z); put(new THREE.TorusGeometry(0.03, 0.008, 6, 12), pmat(c, 0.35), x + 0.05, y + 0.05, z); };
+  const papers = (x, y, z, ry = 0) => { for (let i = 0; i < 3; i++) put(B(0.22, 0.004, 0.3, 0), pmat(0xfafaf6, 0.9), x + rand(-0.02, 0.02), y + 0.003 + i * 0.005, z + rand(-0.02, 0.02), ry + rand(-0.2, 0.2)); };
+  // desk: wood top (mice fit under), metal legs, optional cable tray
+  const desk = (x, z, w, d, y, top = maple, legC = 0x3a3e46) => {
+    furniture(x, z, w, d, 0.72, 0.78, 0xffffff, y, true).material = top;
+    for (const sx of [-1, 1]) {
+      rb(0.06, 0.72, d - 0.12, legC, x + sx * (w / 2 - 0.08), y + 0.36, z, 0.02, 0.4);          // panel leg
+      rb(0.08, 0.03, d - 0.05, legC, x + sx * (w / 2 - 0.08), y + 0.015, z, 0.01, 0.4);
+    }
+  };
+  // office chair: fabric seat and back on a five-star base with castors
+  const chair = (x, z, y, ry, col = 0x2f3a4a, big = false) => {
+    ghost(furniture(x, z, 0.62, 0.62, 0, 0.55, col, y));
+    const p = at(x, y, z, ry), f = fabric(col), s = big ? 1.15 : 1;
+    p(B(0.56 * s, 0.1, 0.54 * s, 0.045), f, 0, 0.5, 0.02);
+    p(B(0.52 * s, big ? 0.85 : 0.58, 0.09, 0.045), f, 0, big ? 1.0 : 0.88, -0.27 * s, -0.12);
+    p(B(0.06, 0.4, 0.04, 0.02), black, 0, 0.6, -0.3 * s);
+    for (const sd of [-1, 1]) { p(B(0.05, 0.035, 0.3, 0), black, sd * 0.3 * s, 0.72, 0); p(B(0.03, 0.2, 0.03, 0), black, sd * 0.3 * s, 0.62, -0.05); }
+    p(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 10), metal, 0, 0.3, 0);
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2 + 0.3, q = at(x, y, z, ry + a);
+      q(B(0.05, 0.04, 0.3, 0), black, 0, 0.09, 0.15);
+      q(new THREE.SphereGeometry(0.035, 6, 4), black, 0, 0.035, 0.29);
+    }
+  };
+  // café chair: four legs, moulded seat
+  const cafeChair = (x, z, y, ry, col) => {
+    ghost(furniture(x, z, 0.5, 0.5, 0, 0.5, col, y));
+    const p = at(x, y, z, ry);
+    p(B(0.46, 0.05, 0.44, 0.02), pmat(col, 0.5), 0, 0.47, 0);
+    p(B(0.44, 0.34, 0.04, 0.02), pmat(col, 0.5), 0, 0.72, -0.22, -0.1);
+    for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) p(new THREE.CylinderGeometry(0.018, 0.018, 0.46, 6), metal, lx, 0.23, lz);
+  };
+  // round table on a pedestal (mice hide under it)
+  const roundTable = (x, z, y, r = 0.6, top = maple) => {
+    ghost(furniture(x, z, r * 1.6, r * 1.6, 0.72, 0.78, 0xffffff, y));
+    ghost(furniture(x, z, 0.2, 0.2, 0, 0.72, 0xffffff, y));
+    put(new THREE.CylinderGeometry(r, r, 0.05, 28), top, x, y + 0.75, z);
+    put(new THREE.CylinderGeometry(0.05, 0.05, 0.72, 10), metal, x, y + 0.36, z);
+    put(new THREE.CylinderGeometry(0.3, 0.32, 0.03, 20), black, x, y + 0.015, z);
+  };
+  // potted plant: tapered pot, soil and one or more leafy clumps
+  const plant = (x, z, y, tall = false, pot = 0xe8e2d8) => {
+    ghost(furniture(x, z, 0.7, 0.7, 0, 0.6, pot, y));
+    put(new THREE.CylinderGeometry(0.34, 0.26, 0.6, 22), pmat(pot, 0.5), x, y + 0.3, z);
+    put(new THREE.CylinderGeometry(0.31, 0.31, 0.02, 18), pmat(0x4a3424, 1), x, y + 0.58, z);
+    if (tall) {
+      put(new THREE.CylinderGeometry(0.035, 0.05, 1.5, 8), pmat(0x6a4a2a, 0.9), x, y + 1.3, z);
+      for (const [dx, dy, dz, r] of [[0, 2.1, 0, 0.5], [0.22, 1.6, 0.1, 0.38], [-0.2, 1.25, -0.1, 0.34]]) { const f = foliage(r, 0x3f8f3a, x + dx, y + dy, z + dz); D.add(f); }
+    } else D.add(foliage(0.5, 0x4fa44a, x, y + 0.95, z));
+  };
+  // filing cabinet: drawers with handles and label slots
+  const cabinet = (x, z, y, ry, n = 3, col = 0x8a9098) => {
+    const h = n * 0.44;
+    fbox(x, z, 0.5, 0.62, 0, h, col, y, ry);
+    const p = at(x, y, z, ry);
+    for (let i = 0; i < n; i++) {
+      p(B(0.44, 0.38, 0.02, 0.01), pmat(col + 0x101010, 0.45), 0, 0.24 + i * 0.44, 0.31);
+      p(B(0.18, 0.025, 0.03, 0.01), metal, 0, 0.3 + i * 0.44, 0.33);
+      p(B(0.1, 0.05, 0.01, 0), pmat(0xfafaf0, 0.9), 0, 0.38 + i * 0.44, 0.325);
+    }
+  };
+  // bookshelf filled with books, binders and the odd plant
+  const bookCols = [0xd84a3a, 0x3a7ad8, 0x3aa85a, 0xe8b830, 0x2a2a30, 0xf0f0e8, 0x8a4ad8, 0x1e3a5a];
+  const shelf = (x, z, y, ry, w, h, shelves, col = 0x6a4a2e) => {
+    ghost(fbox(x, z, w, 0.45, 0, h, col, y, ry));
+    const p = at(x, y, z, ry), wd = pmat(col, 0.7);
+    p(B(w, h, 0.03, 0.01), pmat(col - 0x101010, 0.8), 0, h / 2, -0.21);                 // back
+    for (const sd of [-1, 1]) p(B(0.04, h, 0.45, 0.01), wd, sd * (w / 2 - 0.02), h / 2, 0);
+    p(B(w, 0.04, 0.45, 0.01), wd, 0, h - 0.02, 0);
+    for (let f = 0; f < shelves; f++) {
+      const sy = 0.08 + f * (h - 0.12) / shelves;
+      p(B(w - 0.08, 0.04, 0.42, 0.005), wd, 0, sy, 0);
+      let t = -w / 2 + 0.08;
+      while (t < w / 2 - 0.2) {
+        if (Math.random() < 0.08) { t += 0.25; continue; }                    // a gap
+        const bw = rand(0.06, 0.13), bh = rand(0.24, 0.38) * Math.min(1, (h - 0.2) / shelves / 0.42);
+        p(B(bw, bh, 0.28, 0), bookCols[Math.floor(Math.random() * bookCols.length)], t + bw / 2, sy + 0.02 + bh / 2, 0.02);
+        t += bw + 0.008;
+      }
+    }
+  };
+  // open metal shelving: four posts and n shelves
+  const rack = (x, z, y, ry, w, d, h, n) => {
+    ghost(fbox(x, z, w, d, 0, h, METAL, y, ry));
+    const p = at(x, y, z, ry), m = pmat(0x7a8088, 0.4);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(B(0.04, h, 0.04, 0), m, sx * (w / 2 - 0.02), h / 2, sz * (d / 2 - 0.02));
+    for (let f = 0; f < n; f++) p(B(w, 0.03, d, 0), m, 0, 0.12 + f * (h - 0.15) / (n - 1), 0);
+    return p;
+  };
+  // sofa: base, seat cushions, back and arms (fabric)
+  const sofa = (x, z, y, ry, w, col) => {
+    fbox(x, z, w, 0.9, 0, 0.45, col, y, ry).material = fabric(col);
+    const p = at(x, y, z, ry), f = fabric(col), n = Math.round((w - 0.4) / 0.8);
+    for (let i = 0; i < n; i++) p(B((w - 0.4) / n - 0.03, 0.16, 0.66, 0.07), f, -(w - 0.4) / 2 + (i + 0.5) * (w - 0.4) / n, 0.52, 0.08);
+    p(B(w - 0.1, 0.55, 0.22, 0.09), f, 0, 0.72, -0.34);
+    for (const sd of [-1, 1]) p(B(0.22, 0.28, 0.9, 0.09), f, sd * (w / 2 - 0.11), 0.58, 0);
+    for (const sd of [-1, 1]) p(B(0.44, 0.38, 0.14, 0.08), fabric(0xe8d8b8), sd * (w / 2 - 0.5), 0.78, -0.18, -0.25);
+  };
+  const tv = (x, y, z, ry, w = 2.2, s = 2) => {
+    const p = at(x, y, z, ry);
+    p(B(w, w * 0.58, 0.07, 0.02), black, 0, 0, 0);
+    p(new THREE.PlaneGeometry(w - 0.1, w * 0.58 - 0.1), screenMats[s], 0, 0, 0.036);
+  };
+  const whiteboard = (x, y, z, ry, w = 2.4) => {
+    const p = at(x, y, z, ry);
+    p(B(w + 0.08, w * 0.5 + 0.08, 0.04, 0.015), metal, 0, 0, 0);
+    p(new THREE.PlaneGeometry(w, w * 0.5), texMat(T.whiteboard, 0.25), 0, 0, 0.021);
+    p(B(w * 0.6, 0.04, 0.1, 0.01), metal, 0, -w * 0.25 - 0.06, 0.05);
+    for (let i = 0; i < 3; i++) p(new THREE.CylinderGeometry(0.012, 0.012, 0.13, 6), pmat([0x2a5ad8, 0xd83a3a, 0x222222][i], 0.4), -0.2 + i * 0.08, -w * 0.25 - 0.03, 0.06).rotation.z = Math.PI / 2;
+  };
+  const corkboard = (x, y, z, ry) => {
+    const p = at(x, y, z, ry);
+    p(B(1.66, 1.18, 0.04, 0.015), oak, 0, 0, 0);
+    p(new THREE.PlaneGeometry(1.56, 1.08), texMat(T.cork, 0.95), 0, 0, 0.021);
+  };
+  const poster = (x, y, z, ry, i) => {
+    const p = at(x, y, z, ry);
+    p(B(0.74, 1.0, 0.03, 0.01), black, 0, 0, 0);
+    p(new THREE.PlaneGeometry(0.66, 0.92), texMat(T.posters[i % 4], 0.6), 0, 0, 0.016);
+  };
+  const clock = (x, y, z, ry) => {
+    const p = at(x, y, z, ry);
+    p(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 28), black, 0, 0, 0, Math.PI / 2);
+    p(new THREE.CylinderGeometry(0.19, 0.19, 0.01, 28), pmat(0xfafaf6, 0.5), 0, 0, 0.026, Math.PI / 2);
+    p(B(0.02, 0.13, 0.005, 0), black, 0.03, 0.05, 0.035).rotation.z = -0.6;
+    p(B(0.015, 0.17, 0.005, 0), black, 0, 0.07, 0.038);
+  };
+  const boxes = (x, z, y, w, d, h) => {
+    fbox(x, z, w, d, 0, h, 0xc8a070, y);
+    rb(w + 0.01, 0.01, 0.14, 0xd8c890, x, y + h + 0.006, z, 0.003);           // tape
+    rb(0.02, 0.22, 0.14, 0xd8c890, x - w / 2, y + h - 0.11, z, 0.003);
+    rb(0.3, 0.16, 0.005, 0xf4f4ec, x, y + h * 0.55, z + d / 2 + 0.003, 0);   // label
+  };
+  // a glowing ceiling panel (downstairs: under the slab; upstairs: drawn with the roof)
+  const lights = [];
+  const panel = (x, z, up) => {
+    if (up) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), lampMat); m.rotation.x = Math.PI / 2; m.position.set(x, -0.112, z); levelRoof.add(m); }
+    else { const m = put(new THREE.PlaneGeometry(1.2, 0.6), lampMat, x, SLAB - 0.012, z); m.rotation.x = Math.PI / 2; }
+  };
+
+  // ================= downstairs =================
+  // ---- lobby (x 0..12, z 0..10) ----
+  // reception: a tall front counter with a lower work desk behind it
+  furniture(3.6, 7.45, 3.2, 0.5, 0, 1.1, 0xffffff, 0, true).material = walnut;
+  rb(3.36, 0.05, 0.66, 0xf4f2ee, 3.6, 1.125, 7.5, 0.02, 0.2);                      // stone top
+  rb(3.0, 0.08, 0.02, 0xffd27a, 3.6, 0.5, 7.19, 0.01, 0.3).material = new THREE.MeshBasicMaterial({ color: 0xffd27a });   // light strip
+  desk(3.6, 8.15, 3.2, 0.7, 0);
+  monitor(3.1, 0.78, 8.0, 0, false); monitor(4.1, 0.78, 8.0, 0, false);
+  keyboard(at(3.6, 0.78, 8.0, 0), 0.3);
+  chair(3.6, 9.0, 0, Math.PI, 0x3a3e4a);
+  mug(5.0, 0.78, 8.0, 0xd84a3a); papers(2.4, 0.78, 8.1);
+  put(new THREE.CylinderGeometry(0.08, 0.1, 0.14, 12), pmat(0xd8d8d8, 0.3), 2.3, 1.22, 7.45);    // bell
+  put(new THREE.SphereGeometry(0.06, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), metal, 2.3, 1.29, 7.45);
+  // company sign on the wall behind
+  rb(0.06, 1.4, 3.4, 0x2a2e36, 0.13, 2.35, 7.2, 0.02);
+  wallPic(3.0, 1.12, new THREE.MeshBasicMaterial({ map: T.logo, transparent: true }), 0.17, 2.35, 7.2, Math.PI / 2);
+  // waiting area: sofa, armchair, coffee table with magazines
+  sofa(2.2, 0.75, 0, 0, 2.6, 0x3a6a8a);
+  fbox(4.65, 2.0, 0.95, 0.9, 0, 0.45, 0x3a6a8a, 0, -Math.PI / 2).material = fabric(0xb85a3a);
+  { const p = at(4.65, 0, 2.0, -Math.PI / 2), f = fabric(0xb85a3a);
+    p(B(0.7, 0.14, 0.66, 0.06), f, 0, 0.52, 0.06); p(B(0.9, 0.5, 0.2, 0.08), f, 0, 0.7, -0.35);
+    for (const sd of [-1, 1]) p(B(0.18, 0.26, 0.9, 0.08), f, sd * 0.4, 0.56, 0); }
+  furniture(2.2, 2.15, 1.4, 0.7, 0.36, 0.43, 0xffffff, 0, true).material = walnut;
+  for (const [lx, lz] of [[1.6, 1.88], [2.8, 1.88], [1.6, 2.42], [2.8, 2.42]]) rb(0.05, 0.36, 0.05, BLACK, lx, 0.18, lz, 0.015);
+  for (let i = 0; i < 3; i++) put(B(0.24, 0.012, 0.32, 0.004), pmat([0xd84a3a, 0x3a7ad8, 0xf0f0e8][i], 0.6), 1.9 + i * 0.22, 0.44 + i * 0.012, 2.15, rand(-0.4, 0.4));
+  // water cooler beside the stairs
+  ghost(furniture(9.1, 3.2, 0.45, 0.45, 0, 1.0, 0xffffff, 0));
+  rb(0.4, 1.0, 0.4, 0xf2f2f0, 9.1, 0.5, 3.2, 0.06, 0.4);
+  put(new THREE.CylinderGeometry(0.15, 0.15, 0.45, 18), new THREE.MeshStandardMaterial({ color: 0x8ac8f0, roughness: 0.1, transparent: true, opacity: 0.6 }), 9.1, 1.25, 3.2);
+  for (const [dx, c] of [[-0.07, 0x3a7ad8], [0.07, 0xd83a3a]]) rb(0.04, 0.06, 0.05, c, 9.1 + dx, 0.82, 2.98, 0.01);
+  plant(0.7, 9.2, 0, true); plant(8.9, 9.2, 0, true); plant(5.6, 0.7, 0);
+  patch(6.0, 7.6, 9.0, 9.75, 0.006, T.mat, [1.6, 0.75], 1);                                 // welcome mat
+  poster(9.43, 1.7, 6.5, -Math.PI / 2, 1);                                         // on the stair wall
+  clock(9.43, 2.7, 4.5, -Math.PI / 2);
+
+  // ---- open-plan desks (x -12..0, z 0..10) ----
+  // a pod of four desks back to back with a fabric divider
+  for (const dz of [3.1, 4.1]) for (const dx of [-7, -5]) {
+    desk(dx, dz, 2, 1, 0);
+    const face = dz < 3.6 ? Math.PI : 0;                                // monitors face the chairs
+    monitor(dx, 0.78, dz + (dz < 3.6 ? 0.18 : -0.18), face);
+    chair(dx, dz < 3.6 ? 2.0 : 5.2, 0, dz < 3.6 ? 0 : Math.PI, [0x2f3a4a, 0x8a2a2a, 0x2a5a4a, 0x4a3a6a][Math.round(dx + dz * 3) & 3]);
+  }
+  rb(4, 0.5, 0.05, 0xffffff, -6, 1.03, 3.6, 0.02).material = fabric(0x6a8aa8);
+  rb(0.05, 0.5, 2, 0xffffff, -6, 1.03, 3.6, 0.02).material = fabric(0x6a8aa8);
+  mug(-7.6, 0.78, 3.0, 0xffffff); mug(-4.5, 0.78, 4.3, 0x3aa85a); papers(-5.5, 0.78, 2.9); papers(-7.6, 0.78, 4.2);
+  put(new THREE.CylinderGeometry(0.06, 0.05, 0.12, 10), pmat(0xa0603a, 0.8), -4.4, 0.84, 2.85); D.add(foliage(0.1, 0x4fa44a, -4.4, 0.97, 2.85));   // tiny desk plant
+  // a row of three desks facing the south wall
+  for (const dx of [-9.5, -7.5, -5.5]) {
+    desk(dx, 9.3, 2, 0.9, 0, oak);
+    monitor(dx - 0.1, 0.78, 9.45, Math.PI);
+    chair(dx, 8.25, 0, 0, dx === -7.5 ? 0x8a6a2a : 0x2f3a4a);
+  }
+  papers(-9.0, 0.78, 9.1); mug(-6.9, 0.78, 9.4, 0xffd23f);
+  // filing cabinets and a printer station along the west wall
+  for (const z of [1.4, 2.2, 3.0]) cabinet(-11.5, z, 0, Math.PI / 2);
+  fbox(-11.4, 7.6, 1.4, 0.8, 0.72, 0.78, 0xffffff, 0, Math.PI / 2).material = maple;
+  for (const dz of [-0.6, 0.6]) rb(0.7, 0.72, 0.05, 0x3a3e46, -11.4, 0.36, 7.6 + dz, 0.02);
+  rb(0.55, 0.35, 0.5, 0xe8e8e4, -11.45, 0.955, 7.6, 0.05, 0.4);                       // printer
+  rb(0.4, 0.02, 0.3, 0xfafaf6, -11.2, 1.14, 7.6, 0, 0.9);
+  rb(0.12, 0.06, 0.02, 0x2a2b30, -11.2, 1.05, 7.36, 0.01);
+  plant(-11.2, 9.3, 0, true);
+  // a small round meeting table and a kanban board by the lobby door
+  roundTable(-1.8, 7.3, 0);
+  cafeChair(-1.8, 6.4, 0, 0, 0xe8a030); cafeChair(-1.8, 8.2, 0, Math.PI, 0xe8a030);
+  corkboard(-0.13, 1.8, 7.3, -Math.PI / 2);
+  plant(-0.6, 9.3, 0); plant(-0.6, 1.0, 0);
+  clock(-8, 2.4, 9.83, Math.PI);
+
+  // ---- glass meeting room (x -12..-3, z -10..0) ----
+  furniture(-7.5, -5, 5.0, 1.6, 0.74, 0.8, 0xffffff, 0, true).material = walnut;
+  for (const x of [-9.4, -5.6]) furniture(x, -5, 0.1, 1.1, 0, 0.74, 0x3a3e46, 0, true);
+  for (const x of [-9.2, -7.5, -5.8]) { chair(x, -6.45, 0, 0, 0x1e1f24, false); chair(x, -3.55, 0, Math.PI, 0x1e1f24, false); }
+  chair(-10.75, -5, 0, Math.PI / 2, 0x1e1f24); chair(-4.25, -5, 0, -Math.PI / 2, 0x1e1f24);
+  { const p = at(-7.5, 0.8, -5);               // speakerphone, notepads and glasses
+    p(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 3), black, 0, 0.02, 0);
+    for (const x of [-9.2, -7.5, -5.8]) for (const sd of [-1, 1]) { papers(x, 0.8, -5 + sd * 0.55, 0); put(new THREE.CylinderGeometry(0.04, 0.035, 0.12, 12), pmat(0xcfe8f0, 0.1, { transparent: true, opacity: 0.6 }), x + 0.25, 0.86, -5 + sd * 0.5); } }
+  fbox(-11.5, -5, 2.6, 0.6, 0, 0.75, 0xffffff, 0, Math.PI / 2).material = walnut;   // credenza under the TV
+  tv(-11.8, 1.85, -5, Math.PI / 2, 2.4, 2);
+  whiteboard(-3.13, 1.7, -6.5, -Math.PI / 2);
+  plant(-11.3, -9.3, 0, true); plant(-3.7, -9.3, 0, true);
+
+  // ---- copy room (x -3..2, z -10..0) ----
+  fbox(0.4, -9.25, 1.5, 1.0, 0, 1.05, 0xe4e4e0, 0, 0);                              // copier
+  rb(1.3, 0.08, 0.85, 0x5a5e66, 0.4, 1.09, -9.25, 0.02);
+  rb(0.5, 0.1, 0.25, 0x2a2b30, 0.9, 1.0, -8.65, 0.02).rotation.x = -0.4;
+  put(new THREE.PlaneGeometry(0.2, 0.08), screenMats[4], 0.9, 1.06, -8.62).rotation.x = -Math.PI / 2 + 0.4;
+  for (let i = 0; i < 3; i++) rb(1.3, 0.22, 0.02, 0xd4d4d0, 0.4, 0.2 + i * 0.26, -8.74, 0.01);
+  rb(0.5, 0.04, 0.4, 0x8a8e96, -0.55, 0.8, -9.25, 0.01);                              // output tray
+  { const p = rack(-2.6, -7, 0, Math.PI / 2, 3.0, 0.6, 2.0, 4);                     // supply shelves
+    for (let f = 0; f < 4; f++) for (let i = 0; i < 4; i++) if ((f + i) % 5 !== 3) p(B(0.55, 0.28, 0.4, 0.02), [0xf4f4ec, 0x3a7ad8, 0xc8a070, 0xf4f4ec][(f + i) % 4], -1.05 + i * 0.7, 0.29 + f * 0.617, 0); }
+  fbox(1.5, -9.5, 0.5, 0.4, 0, 0.75, 0x3a3e46, 0);                                   // shredder
+  rb(0.46, 0.02, 0.06, BLACK, 1.5, 0.76, -9.5, 0.005);
+  fbox(1.6, -2.4, 1.2, 0.6, 0, 1.6, 0xffffff, 0, -Math.PI / 2).material = oak;        // mail cubbies
+  { const p = at(1.6, 0, -2.4, -Math.PI / 2);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) { p(B(0.33, 0.3, 0.02, 0.005), 0x3a2a1a, -0.38 + c * 0.38, 0.4 + r * 0.36, 0.3); if ((r + c) % 2) p(B(0.24, 0.02, 0.18, 0), 0xfafaf6, -0.38 + c * 0.38, 0.27 + r * 0.36, 0.22); } }
+  boxes(-2.3, -4.5, 0, 0.8, 0.6, 0.45); boxes(-2.3, -3.85, 0, 0.6, 0.5, 0.35);
+  furniture(-0.3, -5.5, 1.6, 0.9, 0.72, 0.78, 0xffffff, 0, true).material = maple;      // work table
+  for (const sx of [-1, 1]) rb(0.06, 0.72, 0.8, 0x3a3e46, -0.3 + sx * 0.72, 0.36, -5.5, 0.02);
+  papers(-0.6, 0.78, -5.5); rb(0.4, 0.04, 0.3, 0x3a7ad8, 0.1, 0.8, -5.4, 0.01);       // paper cutter
+  ghost(furniture(0, -0.55, 0.5, 0.5, 0, 0.8, 0x3a7ad8, 0));
+  put(new THREE.CylinderGeometry(0.24, 0.2, 0.8, 16), pmat(0x3a7ad8, 0.5), 0, 0.4, -0.55);   // recycling bin
+  poster(-0.5, 1.8, -9.83, 0, 3);
+
+  // ---- break room (x 2..12, z -10..0) ----
+  fbox(6.5, -9.4, 7.0, 0.9, 0, 0.92, 0xf4f4f0, 0);                                 // base cabinets
+  rb(7.1, 0.05, 0.96, 0x3a3e46, 6.5, 0.945, -9.38, 0.02, 0.25);                       // worktop
+  for (let i = 0; i < 9; i++) { rb(0.74, 0.8, 0.02, 0xe8e8e2, 3.4 + i * 0.775, 0.45, -8.94, 0.01, 0.5); rb(0.02, 0.18, 0.03, METAL, 3.65 + i * 0.775, 0.7, -8.92, 0.01, 0.3); }
+  for (const x0 of [3.0, 8.0]) {                                                      // wall cupboards
+    rb(2.0, 0.8, 0.4, 0xf4f4f0, x0 + 1.0, 2.25, -9.62, 0.02, 0.5);
+    for (let i = 0; i < 3; i++) rb(0.02, 0.16, 0.03, METAL, x0 + 0.35 + i * 0.66, 1.95, -9.4, 0.01, 0.3);
+  }
+  put(new THREE.BoxGeometry(0.7, 0.03, 0.45), steel, 6.5, 0.975, -9.4);               // sink
+  put(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 8), metal, 6.5, 1.15, -9.7);
+  put(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 8), metal, 6.5, 1.31, -9.6).rotation.x = Math.PI / 2;
+  // coffee machine, microwave, kettle, fruit bowl, mugs
+  rb(0.42, 0.55, 0.42, 0x2a2b30, 4.0, 1.245, -9.5, 0.04, 0.4);
+  rb(0.32, 0.06, 0.06, 0x8a8e96, 4.0, 1.38, -9.27, 0.02);
+  put(new THREE.PlaneGeometry(0.12, 0.08), screenMats[4], 4.0, 1.43, -9.285);
+  mug(4.0, 0.97, -9.25, 0xffffff);
+  rb(0.65, 0.4, 0.45, 0xe8e8e4, 9.0, 1.17, -9.5, 0.04, 0.35);
+  rb(0.42, 0.3, 0.01, 0x1a1a1e, 8.9, 1.17, -9.27, 0.005, 0.1);
+  rb(0.12, 0.3, 0.01, 0x3a3e46, 9.24, 1.17, -9.27, 0.005);
+  put(latheZ([[0.001, -0.12], [0.1, -0.11], [0.11, 0.05], [0.07, 0.12], [0.001, 0.13]], 18, 10), steel, 5.1, 1.1, -9.5).rotation.x = -Math.PI / 2;
+  put(new THREE.SphereGeometry(0.25, 20, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), pmat(0xf4f0e0, 0.3, { side: THREE.DoubleSide }), 7.9, 1.12, -9.4).scale.y = 0.45;
+  for (const [fx, fz, c] of [[7.82, -9.4, 0xd8302a], [8.0, -9.32, 0xffd23f], [7.95, -9.5, 0x7ac83a]]) put(new THREE.SphereGeometry(0.08, 12, 10), pmat(c, 0.35), fx, 1.04, fz);
+  for (let i = 0; i < 4; i++) mug(5.6 + i * 0.14, 0.97, -9.65, [0xd84a3a, 0x3a7ad8, 0xffd23f, 0x3aa85a][i]);
+  // fridge
+  fbox(11.2, -9.2, 1.1, 1.1, 0, 2.1, 0xffffff, 0).material = steel;
+  rb(1.06, 0.02, 0.02, 0x3a3e46, 11.2, 1.45, -8.64, 0);
+  for (const y of [0.9, 1.8]) rb(0.03, 0.45, 0.05, 0x2a2b30, 10.75, y, -8.6, 0.015);
+  for (let i = 0; i < 4; i++) rb(0.08, 0.08, 0.01, [0xd84a3a, 0x3a7ad8, 0xffd23f, 0xffffff][i], 11.0 + (i % 2) * 0.25, 1.7 + Math.floor(i / 2) * 0.25, -8.645, 0.01);   // magnets
+  // vending machine
+  fbox(11.4, -5.5, 1.0, 0.8, 0, 2.0, 0x8a1a2a, 0, -Math.PI / 2);
+  wallPic(0.94, 1.94, new THREE.MeshStandardMaterial({ map: T.vending, roughness: 0.3, emissive: 0x332222 }), 10.995, 1.0, -5.5, -Math.PI / 2);
+  // two café tables
+  for (const [tx, tz] of [[5, -4.5], [8.6, -3.6]]) {
+    roundTable(tx, tz, 0, 0.55, pmat(0xf4f4f0, 0.3));
+    cafeChair(tx, tz - 0.95, 0, 0, 0x3aa8a0); cafeChair(tx, tz + 0.95, 0, Math.PI, 0xe8a030);
+    cafeChair(tx + 0.95, tz, 0, -Math.PI / 2, 0xd84a3a); cafeChair(tx - 0.95, tz, 0, Math.PI / 2, 0x3a7ad8);
+  }
+  mug(5.15, 0.78, -4.4, 0xffffff); mug(8.4, 0.78, -3.7, 0xd84a3a);
+  for (const [bx, c] of [[2.65, 0x3a8a4a], [3.3, 0x3a7ad8]]) {
+    ghost(furniture(bx, -0.55, 0.5, 0.5, 0, 0.8, c, 0));
+    put(new THREE.CylinderGeometry(0.24, 0.2, 0.8, 16), pmat(c, 0.5), bx, 0.4, -0.55);
+    put(new THREE.CylinderGeometry(0.25, 0.25, 0.05, 16), pmat(0x2a2b30, 0.5), bx, 0.82, -0.55);
+  }
+  corkboard(4.8, 1.75, -0.13, Math.PI);
+  clock(11.83, 2.4, -0.9, -Math.PI / 2);
+  poster(2.13, 1.7, -8.0, Math.PI / 2, 0);
+
+  // ================= upstairs =================
+  // ---- big office (x -12..-5, z -10..0) ----
+  patch(-10.2, -6.8, -7.6, -3.6, UP + 0.003, T.rug, [3.4, 4.0], 1);
+  furniture(-8.5, -6.0, 2.6, 1.2, 0.74, 0.82, 0xffffff, F, true).material = walnut;
+  furniture(-7.5, -6.0, 0.55, 1.1, 0, 0.74, 0xffffff, F, true).material = walnut;   // drawer pedestal
+  rb(0.08, 0.74, 1.1, 0x4a2e18, -9.74, F + 0.37, -6.0, 0.02);
+  for (let i = 0; i < 3; i++) rb(0.04, 0.02, 0.2, 0xd8b450, -7.21, F + 0.2 + i * 0.24, -6.0, 0.01, 0.3);
+  chair(-8.5, -7.3, F, 0, 0x2a1e18, true);
+  for (const x of [-9.2, -7.8]) chair(x, -4.6, F, Math.PI, 0x6a2a2a);
+  monitor(-8.6, F + 0.82, -6.25, Math.PI, true, 2);
+  put(new THREE.CylinderGeometry(0.1, 0.12, 0.03, 16), pmat(0x2a6a3a, 0.4), -9.5, F + 0.835, -6.2);   // desk lamp
+  put(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 6), metal, -9.5, F + 1.03, -6.2);
+  put(new THREE.ConeGeometry(0.12, 0.14, 16, 1, true), pmat(0x2a6a3a, 0.4, { side: THREE.DoubleSide }), -9.5, F + 1.25, -6.2);
+  rb(0.3, 0.07, 0.05, 0xd8b450, -8.5, F + 0.86, -5.5, 0.01, 0.3);                  // name plate
+  mug(-7.8, F + 0.82, -5.8, 0x1e3a5a);
+  shelf(-11.55, -6.5, F, Math.PI / 2, 3.0, 2.2, 5);
+  sofa(-5.6, -2.5, F, -Math.PI / 2, 2.2, 0x5a3a2a);
+  fbox(-5.6, -0.75, 0.5, 0.5, 0, 0.55, 0xffffff, F).material = walnut;               // side table
+  put(new THREE.CylinderGeometry(0.05, 0.08, 0.3, 12), pmat(0xe8e0d0, 0.4), -5.6, F + 0.7, -0.75);
+  put(new THREE.CylinderGeometry(0.1, 0.16, 0.18, 16, 1, true), pmat(0xf4ecd8, 0.7, { side: THREE.DoubleSide }), -5.6, F + 0.93, -0.75);
+  plant(-11.3, -1.0, F, true);
+  ghost(furniture(-11.2, -9.2, 0.6, 0.6, 0, 1.1, 0xffffff, F));                      // globe on a stand
+  put(new THREE.CylinderGeometry(0.03, 0.2, 0.8, 10), walnut, -11.2, F + 0.4, -9.2);
+  put(new THREE.SphereGeometry(0.28, 24, 16), pmat(0x3a7ab0, 0.4), -11.2, F + 1.05, -9.2);
+  put(new THREE.TorusGeometry(0.31, 0.015, 6, 28), pmat(0xd8b450, 0.3), -11.2, F + 1.05, -9.2).rotation.y = Math.PI / 2;
+  for (let i = 0; i < 2; i++) { const pp = at(-5.13, F + 1.9, -3.4 + i * 1.8, -Math.PI / 2); pp(B(1.2, 0.85, 0.05, 0.02), 0x2a1a10, 0, 0, 0); pp(new THREE.PlaneGeometry(1.05, 0.7), texMat(T.posters[i + 2], 0.6), 0, 0, 0.026); }
+
+  // ---- small office (x -5..2, z -10..0) ----
+  desk(-1.5, -8.6, 2.2, 1.0, F, oak);
+  monitor(-2.0, F + 0.78, -8.85, 0, true, 1); monitor(-1.2, F + 0.78, -8.85, 0, false, 0);
+  chair(-1.5, -7.5, F, Math.PI, 0x2a5a4a);
+  mug(-0.6, F + 0.78, -8.4, 0xffd23f); papers(-2.4, F + 0.78, -8.4);
+  cabinet(1.45, -9.3, F, 0, 3);
+  roundTable(-3.0, -4.0, F, 0.5);
+  cafeChair(-3.0, -3.1, F, Math.PI, 0x3a7ad8); cafeChair(-3.9, -4.0, F, Math.PI / 2, 0x3a7ad8);
+  shelf(1.65, -4.5, F, -Math.PI / 2, 2.0, 1.5, 3, 0x8a6a4a);
+  plant(1.3, -0.9, F); plant(-4.4, -9.3, F, true);
+  whiteboard(-4.87, F + 1.7, -6.0, Math.PI / 2, 2.0);
+
+  // ---- server & storage room (x 2..12, z -10..0) ----
+  for (const rx of [3.6, 4.6, 5.6]) {
+    fbox(rx, -9.3, 0.9, 1.0, 0, 2.2, 0x1e2026, F);
+    wallPic(0.8, 2.0, new THREE.MeshStandardMaterial({ map: T.rack, roughness: 0.4, emissive: 0x111111 }), rx, F + 1.1, -8.795, 0);
+    for (let i = 0; i < 6; i++) rb(0.03, 0.03, 0.01, 0xffffff, rx + 0.33, F + 0.4 + i * 0.3, -8.79, 0).material = ledMat;
+  }
+  animated.push(t => { ledMat.color.setHex(Math.sin(t * 9) > 0.2 ? 0x3aff6a : 0x0a5a1a); });
+  rb(3.1, 0.08, 0.4, METAL, 4.6, F + 2.6, -9.5, 0.01, 0.3);                          // cable tray
+  for (let i = 0; i < 5; i++) rb(0.04, 0.4, 0.04, [0x3a7ad8, 0xffd23f, 0xd84a3a, 0x3aa85a, 0x3a7ad8][i], 3.4 + i * 0.6, F + 2.38, -9.4, 0.01);
+  for (const [sz, w] of [[-8.0, 3.0], [-3.0, 2.4]]) {                               // metal shelving with boxes
+    const p = rack(11.5, sz, F, -Math.PI / 2, w, 0.6, 2.0, 4);
+    for (let f = 0; f < 4; f++) for (let i = 0; i < Math.floor(w / 0.6); i++)
+      if (Math.random() < 0.8) { const bh = rand(0.25, 0.4); p(B(0.5, bh, 0.45, 0.02), [0xc8a070, 0xb8905a, 0x3a7ad8, 0xf4f4ec][(f * 3 + i) % 4], -w / 2 + 0.3 + i * 0.6, 0.135 + f * 0.617 + bh / 2, 0); }
+  }
+  boxes(8.5, -1.5, F, 1.2, 1.0, 0.9); boxes(8.6, -1.5, F + 0.9, 0.7, 0.6, 0.4);
+  boxes(3.0, -1.2, F, 1.0, 1.0, 0.6);
+  ghost(fbox(7.0, -5.5, 1.2, 1.0, 0, 1.1, 0xc8a070, F));                             // a pallet of printer paper
+  rb(1.24, 0.14, 1.04, 0xa07a4a, 7.0, F + 0.07, -5.5, 0.01);
+  for (let i = 0; i < 6; i++) rb(0.55, 0.28, 0.45, 0xf4f4ec, 6.7 + (i % 2) * 0.6, F + 0.3 + Math.floor(i / 2) * 0.3, -5.5, 0.02);
+  desk(9.0, -9.3, 1.8, 0.9, F, maple);
+  monitor(9.0, F + 0.78, -9.45, 0, true, 1);
+  chair(9.0, -8.2, F, Math.PI, 0x2f3a4a);
+  rb(0.25, 0.5, 0.5, 0x2a2b30, 9.7, F + 0.25, -9.4, 0.03);                            // spare computer under the desk
+  poster(2.13, F + 1.8, -2.0, Math.PI / 2, 2);
+
+  // ---- games lounge (x -12..-4, z 0..10) ----
+  furniture(-8, 5.2, 2.74, 1.52, 0.72, 0.78, 0xffffff, F, true).material = texMat(T.pingpong, 0.5);
+  rb(0.03, 0.16, 1.66, 0xf4f4f4, -8, F + 0.86, 5.2, 0.005, 0.9);                     // net
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) rb(0.06, 0.72, 0.06, BLACK, -8 + sx * 1.2, F + 0.36, 5.2 + sz * 0.62, 0.02);
+  for (const [px, pz, c] of [[-9.0, 5.5, 0xd83a3a], [-6.9, 4.8, 0x2a2a30]]) { put(new THREE.CylinderGeometry(0.08, 0.08, 0.012, 16), pmat(c, 0.6), px, F + 0.79, pz); rb(0.03, 0.012, 0.1, 0x8a5a2a, px + 0.1, F + 0.79, pz, 0.005); }
+  put(new THREE.SphereGeometry(0.025, 10, 8), pmat(0xffffff, 0.3), -7.6, F + 0.81, 5.4);
+  sofa(-8, 9.35, F, Math.PI, 3.0, 0xd8783a);
+  fbox(-8, 7.6, 1.4, 0.7, 0, 0.42, 0xffffff, F).material = oak;
+  for (let i = 0; i < 2; i++) put(B(0.22, 0.04, 0.3, 0.01), pmat([0x3a7ad8, 0x2a2b30][i], 0.4), -8.3 + i * 0.5, F + 0.44, 7.6, 0.3 * i);   // game controllers
+  // arcade cabinet
+  fbox(-11.45, 6.0, 0.9, 0.8, 0, 1.9, 0x2a1e4a, F, Math.PI / 2);
+  { const p = at(-11.45, F, 6.0, Math.PI / 2);
+    p(new THREE.PlaneGeometry(0.7, 0.55), new THREE.MeshBasicMaterial({ map: T.arcade }), 0, 1.35, 0.405);
+    p(new THREE.PlaneGeometry(0.8, 0.2), new THREE.MeshBasicMaterial({ map: T.marquee }), 0, 1.78, 0.405);
+    p(B(0.86, 0.06, 0.35, 0.02), 0x1a1a2a, 0, 0.98, 0.5, 0.2);
+    p(new THREE.CylinderGeometry(0.015, 0.015, 0.1, 6), black, -0.2, 1.06, 0.5);
+    p(new THREE.SphereGeometry(0.035, 10, 8), pmat(0xd83a3a, 0.4), -0.2, 1.12, 0.5);
+    for (let i = 0; i < 3; i++) p(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), pmat([0xffd23f, 0x3a7ad8, 0x3aa85a][i], 0.4), 0.05 + i * 0.1, 1.02, 0.52);
+    for (const sd of [-1, 1]) p(B(0.04, 1.9, 0.82, 0.01), 0xff3a8a, sd * 0.47, 0.95, 0); }
+  // foosball table
+  furniture(-5.6, 2.0, 1.2, 0.7, 0.55, 0.9, 0x6a4a2e, F, true);
+  rb(1.1, 0.01, 0.6, 0x3a9a4a, -5.6, F + 0.905, 2.0, 0, 0.7);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) rb(0.08, 0.55, 0.08, 0x4a2e18, -5.6 + sx * 0.52, F + 0.275, 2.0 + sz * 0.27, 0.02);
+  for (let i = 0; i < 6; i++) { put(new THREE.CylinderGeometry(0.012, 0.012, 1.0, 6), metal, -6.05 + i * 0.18, F + 0.88, 2.0).rotation.x = Math.PI / 2;
+    put(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 8), pmat(i % 2 ? 0xd83a3a : 0x3a7ad8, 0.6), -6.05 + i * 0.18, F + 0.88, 2.55).rotation.x = Math.PI / 2; }
+  // bean bags
+  for (const [bx, bz, c] of [[-11.0, 1.2, 0x3aa8a0], [-10.6, 2.6, 0xe8b830]]) {
+    ghost(furniture(bx, bz, 0.9, 0.9, 0, 0.55, c, F));
+    put(new THREE.SphereGeometry(0.5, 22, 14), fabric(c), bx, F + 0.28, bz).scale.set(1, 0.6, 1);
+  }
+  fbox(-11.45, 9.3, 0.7, 0.7, 0, 0.9, 0xf4f4f0, F, 0);                                 // mini fridge
+  rb(0.03, 0.3, 0.04, METAL, -11.2, F + 0.6, 9.66 - 0.72, 0.01);
+  tv(-6.3, F + 1.95, 0.14, 0, 1.8, 4);
+  plant(-4.6, 9.3, F, true);
+  { const p = at(-4.13, F + 1.7, 7.4, -Math.PI / 2);                                   // dartboard
+    p(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 28), black, 0, 0, 0, Math.PI / 2);
+    for (const [r, c] of [[0.26, 0xf0e8d0], [0.18, 0xd83a3a], [0.1, 0x3a8a4a], [0.03, 0xd83a3a]]) p(new THREE.CylinderGeometry(r, r, 0.045 + (0.26 - r) * 0.02, 24), pmat(c, 0.8), 0, 0, 0.002, Math.PI / 2); }
+  poster(-11.83, F + 1.8, 4.2, Math.PI / 2, 2);
+
+  // ---- cubicles and open area (x -4..12, z 0..10) ----
+  const cubeFab = fabric(0x7a8a9a);
+  for (const [x0, x1, z0, z1] of [[2.46, 2.54, 3, 7], [0.5, 4.5, 4.96, 5.04], [0.5, 4.5, 2.96, 3.04], [0.5, 4.5, 6.96, 7.04]]) {
+    solid(x0, x1, z0, z1, F, F + 1.4, 0xffffff, { r: 0.02, shadow: true }).material = cubeFab;
+    rb(x1 - x0 + 0.04, 0.04, z1 - z0 + 0.04, METAL, (x0 + x1) / 2, F + 1.42, (z0 + z1) / 2, 0.015, 0.3);   // top trim
+  }
+  for (const [dx, dz, face] of [[2.0, 4.0, -1], [3.0, 4.0, 1], [2.0, 6.0, -1], [3.0, 6.0, 1]]) {
+    desk(dx, dz, 0.9, 1.8, F, maple);
+    monitor(dx - face * 0.15, F + 0.78, dz, face < 0 ? -Math.PI / 2 : Math.PI / 2);
+    chair(dx + face * 0.85, dz, F, face < 0 ? Math.PI / 2 : -Math.PI / 2, [0x2f3a4a, 0x8a2a2a, 0x2a5a4a, 0x4a3a6a][(dz > 5) * 2 + (face > 0)]);
+    const p = at(2.5 + face * 0.045, F + 1.0, dz + 0.4, face < 0 ? -Math.PI / 2 : Math.PI / 2);  // pinned note and photo
+    p(new THREE.PlaneGeometry(0.18, 0.14), pmat(0xfff7a0, 0.9), 0, 0, 0);
+    p(new THREE.PlaneGeometry(0.16, 0.12), texMat(T.posters[(dz > 5) * 2 + (face > 0)], 0.6), 0.25, 0.05, 0.001);
+  }
+  mug(2.1, F + 0.78, 3.4, 0xd84a3a); mug(2.9, F + 0.78, 6.6, 0xffffff); papers(1.95, F + 0.78, 6.6); papers(3.05, F + 0.78, 3.5);
+  // lockers on the wall between the office doors
+  fbox(2.2, 0.4, 3.0, 0.5, 0, 2.0, 0x3a6a9a, F);
+  for (let i = 0; i < 6; i++) {
+    rb(0.46, 1.9, 0.02, 0x4a7aaa, 0.95 + i * 0.5, F + 1.0, 0.66, 0.01, 0.4);
+    for (let k = 0; k < 4; k++) rb(0.24, 0.015, 0.01, 0x2a4a6a, 0.95 + i * 0.5, F + 1.7 + k * 0.05, 0.675, 0);
+    rb(0.03, 0.12, 0.03, METAL, 1.12 + i * 0.5, F + 1.0, 0.68, 0.01);
+  }
+  // round meeting table, water cooler, printer, phone booth
+  roundTable(7.0, 4.8, F, 0.6, walnut);
+  cafeChair(7.0, 3.85, F, 0, 0xd84a3a); cafeChair(7.95, 4.8, F, -Math.PI / 2, 0xd84a3a); cafeChair(6.05, 4.8, F, Math.PI / 2, 0xd84a3a);
+  ghost(furniture(8.8, 0.6, 0.45, 0.45, 0, 1.0, 0xffffff, F));
+  rb(0.4, 1.0, 0.4, 0xf2f2f0, 8.8, F + 0.5, 0.6, 0.06, 0.4);
+  put(new THREE.CylinderGeometry(0.15, 0.15, 0.45, 18), new THREE.MeshStandardMaterial({ color: 0x8ac8f0, roughness: 0.1, transparent: true, opacity: 0.6 }), 8.8, F + 1.25, 0.6);
+  fbox(5.5, 9.4, 1.0, 0.7, 0, 1.0, 0xe4e4e0, F, Math.PI);
+  rb(0.8, 0.04, 0.5, 0x5a5e66, 5.5, F + 1.02, 9.4, 0.01);
+  rb(0.5, 0.02, 0.3, 0xfafaf6, 5.5, F + 0.75, 8.98, 0);
+  // phone booth: a quiet box with a glass door and a stool
+  fbox(-3.0, 8.4, 1.4, 1.4, 0, 2.3, 0x2a5a4a, F, Math.PI / 2);
+  { const p = at(-3.0, F, 8.4, Math.PI / 2);
+    p(B(1.1, 2.0, 0.02, 0.005), glass, 0, 1.08, 0.71);
+    p(B(0.06, 2.0, 0.05, 0.01), 0x1e2026, -0.57, 1.08, 0.71); p(B(0.06, 2.0, 0.05, 0.01), 0x1e2026, 0.57, 1.08, 0.71);
+    p(B(0.04, 0.4, 0.05, 0.01), metal, 0.45, 1.1, 0.74);
+    p(new THREE.PlaneGeometry(0.6, 0.15), lampMat, 0, 2.35, 0.71); }
+  plant(-3.4, 0.7, F, true); plant(8.8, 7.5, F); plant(0.0, 9.3, F, true);
+  poster(-1.5, F + 1.9, 9.83, Math.PI, 0);
+  clock(-3.87, F + 2.4, 2.0, Math.PI / 2);
+
+  // ---- ceiling panels and lights ----
+  for (const [x, z] of [[-9, -6.5], [-6, -6.5], [-9, -3.5], [-6, -3.5], [-0.5, -7], [-0.5, -3], [4.5, -6.5], [8.5, -6.5], [4.5, -2.5], [8.5, -2.5],
+                        [-9, 2], [-5, 2], [-9, 6.5], [-5, 6.5], [-1.5, 4.5], [3, 3], [7, 3], [3, 7], [6, 7]]) panel(x, z, false);
+  for (const [x, z] of [[-8.5, -7], [-8.5, -3], [-1.5, -7], [-1.5, -3], [4.5, -6.5], [8.5, -6.5], [5, -2.5], [8.5, -2.5],
+                        [-9, 2.5], [-6, 2.5], [-9, 7], [-6, 7], [-1.5, 3], [-1.5, 7], [2.5, 2], [2.5, 8.2], [6.5, 3], [6.5, 7]]) panel(x, z, true);
+  for (const [x, y, z] of [[-7.5, 3.0, -5], [6.5, 3.0, -5], [-6, 3.0, 5], [5, 3.0, 5],
+                           [-6, F + 3.2, -5], [6, F + 3.2, -5], [-8, F + 3.2, 5], [3, F + 3.2, 5]]) {
+    const l = new THREE.PointLight(0xf2f4ff, 0.28, 11);
+    l.position.set(x, y, z); levelGroup.add(l);
+  }
+
+  // ---- merge for speed: share plain materials, then weld everything static by material ----
+  // ---- weld for speed (phones): one draw per material and shadow setting ----
+  // Only downstairs things cast shadows: the sun shines through the upstairs floor (as in the House),
+  // so shadows from upstairs furniture would land in the rooms below. Windows don't cast either.
+  setShadows(D);
+  for (const o of [...D.children]) {
+    if (o.position.y > SLAB - 0.3 || o.userData.noShadow) o.castShadow = false;
+    levelGroup.add(o);                     // D sits at the origin, so positions carry over unchanged
+  }
+  for (const c of levelGroup.children) if (c.isMesh && c.position.y > SLAB - 0.3) c.castShadow = false;
+  weldOffice(levelGroup);
+};
+// Merge the static meshes of a level into a few big ones. Plain-coloured pieces (no texture,
+// opaque, not metal) all share one vertex-coloured material per roughness band, so dozens of
+// colours cost one draw call; the rest merge per material. Casters and non-casters stay apart.
+const weldMats = new Map();
+function weldOffice(group) {
+  const buckets = new Map();
+  for (const c of [...group.children]) {
+    if (!c.isMesh || c.userData.keep || c.children.length || !c.visible) continue;
+    const m = c.material;
+    let mat = m, color = null;
+    if (m.isMeshStandardMaterial && !m.map && !m.transparent && !m.metalness && m.emissive.getHex() === 0) {
+      const r = Math.round(m.roughness * 4) / 4;
+      if (!weldMats.has(r)) weldMats.set(r, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: 0 }));
+      mat = weldMats.get(r); color = m.color;
+    }
+    const key = mat.uuid + (c.castShadow ? '+' : '-');
+    if (!buckets.has(key)) buckets.set(key, { mat, cast: c.castShadow, list: [] });
+    buckets.get(key).list.push({ c, color });
+  }
+  for (const { mat, cast, list } of buckets.values()) {
+    if (list.length < 2 && !list[0].color) continue;
+    const geos = list.map(({ c }) => {
+      c.updateMatrix();
+      const g = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
+      g.applyMatrix4(c.matrix);
+      return g;
+    });
+    const total = geos.reduce((s, g) => s + g.attributes.position.count, 0);
+    const out = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+      const arr = new Float32Array(total * size);
+      let off = 0;
+      for (const g of geos) { const a = g.attributes[name]; if (a) arr.set(a.array, off); off += g.attributes.position.count * size; }
+      out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    if (mat.vertexColors) {
+      const col = new Float32Array(total * 3);
+      let off = 0;
+      geos.forEach((g, i) => { const { r, g: gg, b } = list[i].color; for (let k = 0; k < g.attributes.position.count; k++, off += 3) { col[off] = r; col[off + 1] = gg; col[off + 2] = b; } });
+      out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    geos.forEach(g => g.dispose());
+    const mesh = new THREE.Mesh(out, mat);
+    mesh.castShadow = cast; mesh.receiveShadow = true;
+    list.forEach(({ c }) => group.remove(c));
+    group.add(mesh);
+  }
+}
+
 // ================= collision helpers =================
 // does a circle at (x,z) with radius r overlap obstacle o (top-down)?
 function overlaps(o, x, z, r) {
@@ -2121,7 +3121,7 @@ function endGame(won) {
     title.textContent = won ? 'You found them all!' : "Time's up!";
     msg.textContent = won
       ? 'All ' + HS_MICE + ' mice found with ' + Math.ceil(timeLeft) + ' seconds to spare.'
-      : (found ? 'So close. ' + (HS_MICE - found) + (HS_MICE - found === 1 ? ' mouse is' : ' mice are') + ' still hiding.' : 'The mice won this one. Try checking under the beds.');
+      : (found ? 'So close. ' + (HS_MICE - found) + (HS_MICE - found === 1 ? ' mouse is' : ' mice are') + ' still hiding.' : 'The mice won this one. Try checking under the ' + (hsMap === 'office' ? 'desks.' : 'beds.'));
   } else {
     title.textContent = "Time's up!";
     msg.textContent = caughtCount === 0 ? 'No mice this time. Try a pounce (Shift) to close the gap.'
@@ -3756,7 +4756,7 @@ buildChoices(['modeChoices', 'overModeChoices'], 'pick-mode', MODES, k => setMod
 document.querySelectorAll('.choice.pick-mode').forEach(b => {
   const d = document.createElement('div');
   d.className = 'mode-desc';
-  d.textContent = b.dataset.key === 'hide' ? 'Find ' + HS_MICE + ' hidden mice in a two-floor house' : 'Score as many points as you can in ' + ROUND_TIME + ' s';
+  d.textContent = b.dataset.key === 'hide' ? 'Find ' + HS_MICE + ' hidden mice in a two-floor house or office' : 'Score as many points as you can in ' + ROUND_TIME + ' s';
   b.appendChild(d);
 });
 buildChoices(['hsMapChoices', 'overHsMapChoices'], 'pick-hsmap', HS_MAPS,
@@ -4002,6 +5002,7 @@ const MUSIC = {
   kitchen:   { bpm: 118, root: 65, chords: [[0, 4, 7], [2, 5, 9], [5, 9, 12], [7, 11, 14]], lead: 'triangle' },
   nightPark: { bpm: 88,  root: 57, chords: [[0, 3, 7], [5, 8, 12], [-2, 2, 5], [3, 7, 10]], lead: 'sine' },
   house:     { bpm: 96,  root: 55, chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [7, 10, 14]], lead: 'triangle' },
+  office:    { bpm: 108, root: 58, chords: [[0, 4, 7], [-3, 0, 4], [2, 5, 9], [-5, -1, 2]], lead: 'sine' },
 };
 const music = { step: 0, next: 0, playing: false };
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
