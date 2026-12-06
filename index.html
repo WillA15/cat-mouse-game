@@ -45,6 +45,80 @@
   .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 20; }
   .confetti i { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 2px; animation: confettiFall 2.5s cubic-bezier(.3,.6,.6,1) forwards; }
   @keyframes confettiFall { to { transform: translate(var(--drift), 110vh) rotate(var(--spin)); } }
+  /* ---- main menu ---- */
+  .menu-panel { padding-bottom: 0; max-width: 830px; }
+  .menu-panel h2 { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .step { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #ffb340; color: #222; font-size: 14px; letter-spacing: 0; }
+  .choice .mode-desc { font-size: 12px; color: #c9cfdb; max-width: 156px; line-height: 1.3; }
+  .compact .choice .mode-desc { display: none; }
+  .howto { margin: 18px auto 0; max-width: 520px; text-align: left; background: rgba(255,255,255,.05); border-radius: 10px; padding: 8px 14px; }
+  .howto summary, .change-setup summary { cursor: pointer; font-weight: 700; color: #ffd27a; text-align: center; padding: 4px 0; }
+  .howto .keys { display: grid; gap: 6px; margin: 8px 0; font-size: 14px; }
+  .howto .keys > div { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: center; }
+  .howto .keys > div.hidden { display: none; }
+  kbd { display: inline-block; min-width: 18px; padding: 2px 6px; margin: 0 1px; border-radius: 5px; background: #2c3444; border-bottom: 2px solid #11151c; font: 700 12px system-ui, sans-serif; text-align: center; color: #fff; }
+  .start-bar { position: sticky; bottom: 0; margin: 18px -28px 0; padding: 12px 28px 14px; background: rgba(20, 24, 32, .97); border-top: 1px solid rgba(255,255,255,.1); display: flex; align-items: center; justify-content: space-between; gap: 14px; text-align: left; }
+  .start-bar .btn { margin: 0; font-size: 22px; padding: 12px 34px; flex: none; }
+  .summary { font-weight: 700; font-size: 16px; }
+  .best-line { color: #ffd27a; font-size: 14px; margin-top: 2px; }
+  @media (max-width: 560px) { .howto .keys > div { grid-template-columns: 1fr; gap: 2px; } .start-bar { margin: 18px -16px 0; padding: 10px 16px 12px; } .start-bar .btn { font-size: 18px; padding: 10px 20px; } }
+  /* ---- end of round ---- */
+  .over-panel, .bd-panel { max-width: 560px; }
+  .result-tag { display: inline-block; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #c9cfdb; background: rgba(255,255,255,.08); border-radius: 999px; padding: 4px 12px; }
+  .result-head h1 { margin: 10px 0 0; }
+  .big-score { font-size: 76px; font-weight: 900; line-height: 1; color: #ffb340; font-variant-numeric: tabular-nums; text-shadow: 0 4px 0 #7a3a08; margin: 8px 0 4px; }
+  .big-score small { display: block; font-size: 15px; font-weight: 700; color: #c9cfdb; text-shadow: none; letter-spacing: .1em; text-transform: uppercase; margin-top: 8px; }
+  .best-badge { display: inline-block; margin: 6px 0; padding: 4px 14px; border-radius: 999px; font-weight: 700; color: #ffd27a; background: rgba(255, 210, 122, .12); }
+  .best-badge.new { color: #222; background: linear-gradient(180deg, #ffd27a, #ff9a2e); animation: badgePop .6s ease-out; }
+  @keyframes badgePop { 0% { transform: scale(.4); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  .quick-stats { display: flex; justify-content: center; gap: 10px; margin: 14px 0 4px; flex-wrap: wrap; }
+  .quick-stats div { background: #2c3444; border-radius: 12px; padding: 10px 14px; min-width: 96px; }
+  .quick-stats b { display: block; font-size: 26px; }
+  .quick-stats span { font-size: 13px; color: #c9cfdb; }
+  .over-buttons { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .over-buttons .btn { margin: 0; font-size: 18px; padding: 12px 22px; }
+  .over-buttons .btn.secondary { margin: 0; }
+  .change-setup { margin-top: 10px; background: rgba(255,255,255,.05); border-radius: 10px; padding: 6px 12px 12px; }
+  /* ---- breakdown ---- */
+  .bd-score { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; font-size: 15px; }
+  .bd-score .part { background: #2c3444; border-radius: 10px; padding: 8px 12px; }
+  .bd-score .part b { display: block; font-size: 22px; }
+  .bd-score .total { background: #ffb340; color: #222; }
+  .bd-score .op { font-size: 22px; font-weight: 900; color: #c9cfdb; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; text-align: left; }
+  .stat { display: flex; align-items: center; gap: 10px; background: #2c3444; border-radius: 10px; padding: 8px 12px; }
+  .stat i { font-style: normal; font-size: 22px; width: 28px; text-align: center; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { font-size: 13px; color: #c9cfdb; }
+  .timeline { position: relative; height: 54px; margin: 4px 6px 18px; border-bottom: 2px solid #55607a; }
+  .timeline .dot { position: absolute; bottom: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #b8b8b8; border: 2px solid #11151c; }
+  .timeline .dot.golden { background: #f2b01e; }
+  .timeline .dot.cheese { background: #ffd84a; border-radius: 3px; }
+  .timeline .dot.upstairs { background: #9fe0ff; }
+  .timeline .tick { position: absolute; bottom: -20px; font-size: 11px; color: #c9cfdb; transform: translateX(-50%); }
+  .timeline .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #c9cfdb; font-size: 14px; }
+  .legend { font-size: 12px; color: #c9cfdb; margin: 4px 0 0; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  #bdTimelineHead { flex-direction: column; display: flex; align-items: center; }
+  .legend em { font-style: normal; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 10px; vertical-align: -1px; }
+  @media (max-width: 560px) {
+    .panel h1 { font-size: 32px; }
+    .logo svg { width: 40px; height: 40px; }
+    .choices { gap: 6px; }
+    .choice { padding: 5px; }
+    .choices .choice .ab-desc, .choices .choice .mode-desc { max-width: 100px; font-size: 11px; }
+    .big-score { font-size: 60px; }
+    .quick-stats { gap: 6px; }
+    .quick-stats div { min-width: 0; flex: 1; padding: 8px 6px; }
+    .quick-stats b { font-size: 22px; }
+    .over-buttons .btn { font-size: 16px; padding: 10px 14px; }
+    .stat-grid { grid-template-columns: 1fr 1fr; }
+    .stat { padding: 6px 8px; gap: 6px; }
+    .stat i { font-size: 18px; width: 22px; }
+    .bd-score { gap: 4px; font-size: 13px; }
+    .bd-score .part { padding: 6px 8px; }
+    .bd-score .part b { font-size: 18px; }
+  }
+  .tip { background: rgba(159,224,255,.1); border-left: 3px solid #9fe0ff; border-radius: 6px; padding: 8px 12px; text-align: left; font-size: 15px !important; }
 </style>
 </head>
 <body>
@@ -55,57 +129,98 @@
 <div id="countdown"></div>
 
 <div id="menu" class="screen">
-  <div class="panel">
+  <div class="panel menu-panel">
     <h1 class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 6 L26 20 H38 L54 6 L56 34 C56 50 45 58 32 58 C19 58 8 50 8 34 Z" fill="#f08a24" stroke="#7a3a08" stroke-width="3" stroke-linejoin="round"/><path d="M14 14 L22 21 L15 26 Z M50 14 L42 21 L49 26 Z" fill="#f2a6b4"/><ellipse cx="23" cy="36" rx="4" ry="6" fill="#3a9a3a"/><ellipse cx="41" cy="36" rx="4" ry="6" fill="#3a9a3a"/><rect x="22" y="32" width="2" height="8" rx="1" fill="#111"/><rect x="40" y="32" width="2" height="8" rx="1" fill="#111"/><path d="M29 44 h6 l-3 3 z" fill="#e86a7a"/><path d="M32 47 q-4 4 -8 2 M32 47 q4 4 8 2" stroke="#7a3a08" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 42 h14 M4 48 l14 -3 M60 42 h-14 M60 48 l-14 -3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg><span>Cat Chase</span></h1>
     <p id="menuSub">Catch as many mice as you can in 60 seconds.</p>
-    <h2>Mode</h2>
+    <h2><span class="step">1</span>Pick a mode</h2>
     <div class="choices" id="modeChoices"></div>
-    <h2>Choose your cat</h2>
+    <h2><span class="step">2</span>Choose your cat</h2>
     <div class="choices" id="catChoices"></div>
     <div id="classicOpts">
-      <h2>Choose a level</h2>
+      <h2><span class="step">3</span>Choose a level</h2>
       <div class="choices" id="levelChoices"></div>
-      <h2>View</h2>
+      <h2><span class="step">4</span>Pick a camera</h2>
       <div class="choices" id="viewChoices"></div>
     </div>
     <div id="hsOpts" class="hidden">
-      <h2>Choose a map</h2>
+      <h2><span class="step">3</span>Choose a map</h2>
       <div class="choices" id="hsMapChoices"></div>
       <p class="hint">Hide &amp; Seek is played through the cat's eyes only.</p>
     </div>
-    <button class="btn" id="startBtn">Start</button>
-    <p class="hint" id="menuBest"></p>
-    <p class="hint classic-hint">Top-down: WASD / Arrow keys to move (press two for diagonals) &middot; Space to jump &middot; Shift to pounce &middot; E for your cat's ability</p>
-    <p class="hint">Cat's eyes: W/&uarr; forward &middot; S/&darr; back &middot; A/D or &larr;/&rarr; turn &middot; Space to jump &middot; Shift to pounce &middot; E ability</p>
-    <p class="hint classic-hint">Hop onto obstacles to cut across and reach mice faster. Catch mice back to back for a combo (up to x3 points).</p>
-    <p class="hint">M turns the music on or off.</p>
-    <p class="hint hs-hint hidden">Mice hide under and behind furniture on both floors. Get close and they'll run. Take the stairs to search upstairs.</p>
+    <details class="howto">
+      <summary>How to play</summary>
+      <div class="keys">
+        <div class="classic-hint"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows</span><span>Move (top-down; two keys for diagonals)</span></div>
+        <div><span><kbd>W</kbd> / <kbd>S</kbd> &middot; <kbd>A</kbd> / <kbd>D</kbd></span><span>Cat's eyes: forward / back &middot; turn</span></div>
+        <div><span><kbd>Space</kbd></span><span>Jump</span></div>
+        <div><span><kbd>Shift</kbd></span><span>Pounce (quick lunge)</span></div>
+        <div><span><kbd>E</kbd></span><span>Your cat's ability</span></div>
+        <div><span><kbd>Esc</kbd></span><span>Pause</span></div>
+        <div><span><kbd>M</kbd></span><span>Music on / off</span></div>
+      </div>
+      <p class="hint classic-hint">Hop onto obstacles to cut across. Golden mice are worth 3 points, cheese mice add 5 seconds, and back-to-back catches build a combo (up to x3).</p>
+      <p class="hint hs-hint hidden">Mice hide under and behind furniture on both floors. Get close and they'll run. Take the stairs to search upstairs.</p>
+    </details>
+    <div class="start-bar">
+      <div class="start-info">
+        <div id="menuSummary" class="summary"></div>
+        <div class="best-line" id="menuBest"></div>
+      </div>
+      <button class="btn" id="startBtn">Start &#9654;</button>
+    </div>
   </div>
 </div>
 
 <div id="over" class="screen hidden">
-  <div class="panel">
-    <h1 id="overTitle">Time's up!</h1>
-    <p id="overMsg"></p>
-    <p id="overBest" class="best"></p>
-    <div class="compact">
-      <h2>Change mode</h2>
+  <div class="panel over-panel">
+    <div class="result-head">
+      <div class="result-tag" id="overTag">Classic &middot; Beach</div>
+      <h1 id="overTitle">Time's up!</h1>
+      <div class="big-score"><span id="overScore">0</span><small id="overScoreUnit">points</small></div>
+      <div id="overBest" class="best-badge"></div>
+      <p id="overMsg"></p>
+    </div>
+    <div class="quick-stats" id="overQuick"></div>
+    <div class="over-buttons">
+      <button class="btn" id="againBtn">Play again</button>
+      <button class="btn secondary" id="breakdownBtn">Game breakdown</button>
+      <button class="btn secondary" id="menuBtn">Main menu</button>
+    </div>
+    <p class="hint">Press Space to play again</p>
+    <details class="change-setup compact">
+      <summary>Change mode, cat or level</summary>
+      <h2>Mode</h2>
       <div class="choices" id="overModeChoices"></div>
-      <h2>Change cat</h2>
+      <h2>Cat</h2>
       <div class="choices" id="overCatChoices"></div>
       <div id="overClassicOpts">
-        <h2>Change level</h2>
+        <h2>Level</h2>
         <div class="choices" id="overLevelChoices"></div>
-        <h2>Change view</h2>
+        <h2>Camera</h2>
         <div class="choices" id="overViewChoices"></div>
       </div>
       <div id="overHsOpts" class="hidden">
-        <h2>Change map</h2>
+        <h2>Map</h2>
         <div class="choices" id="overHsMapChoices"></div>
       </div>
+    </details>
+  </div>
+</div>
+
+<div id="breakdown" class="screen hidden">
+  <div class="panel bd-panel">
+    <h1>Game breakdown</h1>
+    <p class="hint" id="bdSub"></p>
+    <div class="bd-score" id="bdScore"></div>
+    <h2>Stats</h2>
+    <div class="stat-grid" id="bdStats"></div>
+    <h2 id="bdTimelineHead">Catches over time</h2>
+    <div class="timeline" id="bdTimeline"></div>
+    <p class="tip" id="bdTip"></p>
+    <div class="over-buttons">
+      <button class="btn" id="bdAgainBtn">Play again</button>
+      <button class="btn secondary" id="bdBackBtn">Back</button>
     </div>
-    <button class="btn" id="againBtn">Play again</button><button class="btn secondary" id="menuBtn">Main menu</button>
-    <p class="hint">Press Space to play again</p>
   </div>
 </div>
 
@@ -1856,6 +1971,7 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 
 // ================= menu =================
 const menuEl = document.getElementById('menu'), overEl = document.getElementById('over'), hudEl = document.getElementById('hud');
+const breakdownEl = document.getElementById('breakdown');
 // ---- preview pictures for the menu: render each choice once into an image ----
 function snapshot(sceneToRender, cam, w = 312, h = 208) {
   const rt = new THREE.WebGLRenderTarget(w, h);
@@ -1934,10 +2050,14 @@ buildChoices(['catChoices', 'overCatChoices'], 'pick-cat', CATS,
 buildChoices(['levelChoices', 'overLevelChoices'], 'pick-level', LEVELS,
   k => { levelKey = k; loadLevel(k); spawnCat(); mice.forEach(placeMouse); updateMenuBest(); }, levelKey);
 buildChoices(['viewChoices', 'overViewChoices'], 'pick-view', VIEWS,
-  k => { viewMode = k; chosenView = k; }, viewMode);
+  k => { viewMode = k; chosenView = k; updateMenuBest(); }, viewMode);
 document.getElementById('startBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
 document.getElementById('againBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
 document.getElementById('menuBtn').addEventListener('click', e => { e.target.blur(); showMenu(); });
+document.getElementById('breakdownBtn').addEventListener('click', e => { e.target.blur(); showBreakdown(); });
+document.getElementById('bdBackBtn').addEventListener('click', e => { e.target.blur(); breakdownEl.classList.add('hidden'); overEl.classList.remove('hidden'); });
+document.getElementById('bdAgainBtn').addEventListener('click', e => { e.target.blur(); startGame(); });
+
 document.getElementById('resumeBtn').addEventListener('click', e => { e.target.blur(); resumeGame(); });
 document.getElementById('quitBtn').addEventListener('click', e => { e.target.blur(); showMenu(); });
 
@@ -1947,7 +2067,7 @@ const scoreEl = document.getElementById('score'), timeEl = document.getElementBy
 
 function showMenu() {
   state = 'menu';
-  overEl.classList.add('hidden'); hudEl.classList.add('hidden'); pausedEl.classList.add('hidden');
+  overEl.classList.add('hidden'); hudEl.classList.add('hidden'); pausedEl.classList.add('hidden'); breakdownEl.classList.add('hidden');
   menuEl.classList.remove('hidden');
   viewMode = chosenView;
   setupMenuScene();
@@ -1974,8 +2094,9 @@ function startGame() {
   resetPounce();
   resetCombo();
   resetAbility();
-  menuEl.classList.add('hidden'); overEl.classList.add('hidden');
+  menuEl.classList.add('hidden'); overEl.classList.add('hidden'); breakdownEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
+  resetStats();
   fx.clear();
   state = 'countdown'; countdownT = 3;
   showCount(3);
@@ -1991,23 +2112,141 @@ function resumeGame() {
 }
 function endGame(won) {
   state = 'over';
+  stats.won = won;
+  const hs = gameMode === 'hide';
   const title = document.getElementById('overTitle'), msg = document.getElementById('overMsg');
-  if (gameMode === 'hide') {
+  const where = hs ? HS_MAPS[hsMap].name : LEVELS[levelKey].name;
+  document.getElementById('overTag').textContent = MODES[gameMode].name + ' · ' + CATS[catDef].name + ' · ' + where;
+  if (hs) {
     title.textContent = won ? 'You found them all!' : "Time's up!";
     msg.textContent = won
-      ? CATS[catDef].name + ' found all ' + HS_MICE + ' mice in the ' + HS_MAPS[hsMap].name + ' with ' + Math.ceil(timeLeft) + ' seconds left.'
-      : CATS[catDef].name + ' found ' + found + ' of ' + HS_MICE + ' mice in the ' + HS_MAPS[hsMap].name + '.';
+      ? 'All ' + HS_MICE + ' mice found with ' + Math.ceil(timeLeft) + ' seconds to spare.'
+      : (found ? 'So close. ' + (HS_MICE - found) + (HS_MICE - found === 1 ? ' mouse is' : ' mice are') + ' still hiding.' : 'The mice won this one. Try checking under the beds.');
   } else {
     title.textContent = "Time's up!";
-    msg.textContent =
-      CATS[catDef].name + ' caught ' + caughtCount + (caughtCount === 1 ? ' mouse' : ' mice') + ' for ' + score +
-      (score === 1 ? ' point' : ' points') + ' on ' + LEVELS[levelKey].name + '.';
+    msg.textContent = caughtCount === 0 ? 'No mice this time. Try a pounce (Shift) to close the gap.'
+      : CATS[catDef].name + ' caught ' + caughtCount + (caughtCount === 1 ? ' mouse' : ' mice') + ' on ' + where + '.';
   }
-  if (gameMode !== 'hide' && bestChain >= 2) msg.textContent += ' Longest combo: ' + bestChain + ' in a row.';
+  // the big number: points in Classic, mice found in Hide & Seek
+  const big = hs ? found : score;
+  document.getElementById('overScoreUnit').textContent = hs ? 'of ' + HS_MICE + ' mice found' : (score === 1 ? 'point' : 'points');
+  countUp(document.getElementById('overScore'), big);
+  // three quick numbers; the full list is on the breakdown screen
+  const q = hs
+    ? [[found + ' / ' + HS_MICE, 'Found'], [fmtTime(stats.time), 'Time'], [stats.abilities, ABILITIES[catDef].name]]
+    : [[caughtCount, caughtCount === 1 ? 'Mouse' : 'Mice'], [stats.kinds.golden, 'Golden'], [bestChain >= 2 ? 'x' + bestChain : '-', 'Best combo']];
+  document.getElementById('overQuick').innerHTML = q.map(([v, l]) => '<div><b>' + v + '</b><span>' + l + '</span></div>').join('');
   resetAbility();
+  comboEl.classList.remove('on');      // the HUD's combo pill shouldn't linger behind the results
   sfx.end();
   recordBest();
   overEl.classList.remove('hidden');
+}
+// numbers on the end screen roll up from 0
+function countUp(el, n) {
+  const t0 = performance.now(), dur = Math.min(900, 120 + n * 40);
+  (function step(now) {
+    const k = Math.min(1, (now - t0) / dur);
+    el.textContent = Math.round(n * (1 - Math.pow(1 - k, 3)));
+    if (k < 1 && state === 'over') requestAnimationFrame(step); else el.textContent = n;
+  })(t0);
+}
+function fmtTime(sec) {
+  sec = Math.max(0, sec);
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
+
+// ---- per-round stats, shown on the end screen and the breakdown ----
+let stats;
+function resetStats() {
+  stats = { time: 0, abilities: 0, pounces: 0, jumps: 0, base: 0, bonusTime: 0, comboCatches: 0,
+            kinds: { normal: 0, golden: 0, cheese: 0, upstairs: 0 }, catches: [], won: false, newBest: false };
+}
+resetStats();
+function recordCatch(kind, base, pts, bonus) {
+  stats.kinds[kind] = (stats.kinds[kind] || 0) + 1;
+  stats.base += base;
+  stats.bonusTime += bonus;
+  if (pts > base) stats.comboCatches++;
+  stats.catches.push({ t: stats.time, kind });
+}
+function showBreakdown() {
+  const hs = gameMode === 'hide';
+  overEl.classList.add('hidden');
+  breakdownEl.classList.remove('hidden');
+  const where = hs ? HS_MAPS[hsMap].name : LEVELS[levelKey].name;
+  document.getElementById('bdSub').textContent = CATS[catDef].name + ' · ' + where + ' · ' +
+    (hs ? 'Hide & Seek' : VIEWS[viewMode].name);
+  const part = (v, l, cls = '') => '<div class="part ' + cls + '"><b>' + v + '</b>' + l + '</div>';
+  const scoreEl2 = document.getElementById('bdScore');
+  if (hs) {
+    const per = found ? stats.time / found : 0;
+    scoreEl2.innerHTML = part(found + ' / ' + HS_MICE, 'mice found') + part(fmtTime(stats.time), stats.won ? 'to find them all' : 'searched', 'total') +
+      (found ? part(per.toFixed(1) + 's', 'per mouse') : '');
+  } else {
+    scoreEl2.innerHTML = part(stats.base, 'mouse points') + '<span class="op">+</span>' +
+      part(score - stats.base, 'combo bonus') + '<span class="op">=</span>' + part(score, 'total', 'total');
+  }
+  const tile = (icon, v, l) => '<div class="stat"><i>' + icon + '</i><div><b>' + v + '</b><span>' + l + '</span></div></div>';
+  const ab = ABILITIES[catDef];
+  let tiles;
+  if (hs) {
+    tiles = [
+      tile('\u{1F3E0}', found - stats.kinds.upstairs, 'Found downstairs'),
+      tile('\u{1FA9C}', stats.kinds.upstairs, 'Found upstairs'),
+      tile('✨', stats.abilities, ab.name + ' used'),
+      tile('\u{1F43E}', stats.pounces, 'Pounces'),
+      tile('⬆️', stats.jumps, 'Jumps'),
+      tile('⏱️', stats.won ? Math.ceil(timeLeft) + 's' : '0s', 'Time left'),
+    ];
+  } else {
+    const rate = stats.time > 0 ? (caughtCount / stats.time * 60).toFixed(1) : '0';
+    tiles = [
+      tile('\u{1F42D}', stats.kinds.normal, 'Gray mice'),
+      tile('\u{1F31F}', stats.kinds.golden, 'Golden mice (3 pts)'),
+      tile('\u{1F9C0}', stats.kinds.cheese, 'Cheese mice (+' + stats.bonusTime + 's)'),
+      tile('\u{1F525}', bestChain >= 2 ? 'x' + bestChain : '-', 'Longest combo'),
+      tile('⚡', stats.comboCatches, 'Combo catches'),
+      tile('✨', stats.abilities, ab.name + ' used'),
+      tile('\u{1F43E}', stats.pounces, 'Pounces'),
+      tile('⬆️', stats.jumps, 'Jumps'),
+      tile('⏱️', fmtTime(stats.time), 'Played (' + rate + ' mice/min)'),
+    ];
+  }
+  document.getElementById('bdStats').innerHTML = tiles.join('');
+  // timeline: one dot per catch at the moment it happened
+  const tl = document.getElementById('bdTimeline');
+  const span = Math.max(stats.time, 1);
+  let html = '';
+  if (!stats.catches.length) html = '<div class="empty">No catches this round</div>';
+  const lane = {};   // stack dots that land close together
+  for (const c of stats.catches) {
+    const x = c.t / span * 100, slot = Math.round(x / 3);
+    const n = lane[slot] = (lane[slot] || 0) + 1;
+    html += '<span class="dot ' + c.kind + '" style="left:' + x.toFixed(1) + '%;bottom:' + (4 + (n - 1) * 15) + 'px" title="' +
+      fmtTime(c.t) + '"></span>';
+  }
+  const step = span > 90 ? 30 : 15;
+  for (let t = 0; t <= span + 0.01; t += step) html += '<span class="tick" style="left:' + (t / span * 100) + '%">' + fmtTime(t) + '</span>';
+  tl.innerHTML = html;
+  document.getElementById('bdTimelineHead').innerHTML = (hs ? 'Finds over time' : 'Catches over time') + '<div class="legend">' +
+    (hs ? '<em style="background:#b8b8b8"></em>downstairs<em style="background:#9fe0ff"></em>upstairs'
+        : '<em style="background:#b8b8b8"></em>gray<em style="background:#f2b01e"></em>golden<em style="background:#ffd84a;border-radius:2px"></em>cheese') + '</div>';
+  document.getElementById('bdTip').textContent = '\u{1F4A1} ' + pickTip(hs);
+}
+// one suggestion based on how the round went
+function pickTip(hs) {
+  const ab = ABILITIES[catDef];
+  if (stats.abilities === 0) return 'You never used ' + ab.name + '. Press E (or Skill) to ' + ab.desc.charAt(0).toLowerCase() + ab.desc.slice(1) + '.';
+  if (stats.pounces === 0) return 'Try Shift to pounce: a quick lunge that closes the last few steps to a mouse.';
+  if (hs) return found < HS_MICE ? 'Half the mice hide upstairs. Head up the stairs early so you have time for both floors.'
+    : 'Clean sweep. Try another cat to beat your fastest time.';
+  if (bestChain < 3) return 'Catch mice within 2.5 seconds of each other: the 3rd catch in a row scores triple.';
+  if (stats.kinds.golden === 0) return 'Golden mice are fast but worth 3 points, or 9 inside a combo.';
+  if (stats.jumps < 3) return 'Hop onto obstacles to cut across while the mice have to run around them.';
+  if (stats.newBest) return 'New best! Try the same level with a different cat or camera.';
+  return 'Grab cheese mice early: every one adds 5 seconds to the clock.';
 }
 const scoreLabelEl = document.getElementById('scoreLabel'), timePillEl = document.getElementById('timePill');
 function updateHud() {
@@ -2132,6 +2371,7 @@ function updateMice(dt, catching) {
     if (catching && d < catchRange()) {
       const pts = awardCatch(m.points || 1);
       timeLeft += m.bonusTime || 0;
+      recordCatch(m.kind, m.points || 1, pts, m.bonusTime || 0);
       updateHud();
       onCatchSound();
       catchBurst(p.x, p.y + 0.4, p.z, m.kind);
@@ -2294,7 +2534,10 @@ function recordBest() {
   const prev = getBest();
   const isNew = score > 0 && score > prev;
   if (isNew) { setBest(score); confetti(); }
-  document.getElementById('overBest').textContent = isNew ? 'New best! ' + score : 'Best: ' + prev;
+  stats.newBest = isNew;
+  const el = document.getElementById('overBest');
+  el.classList.toggle('new', isNew);
+  el.textContent = isNew ? '★ New best!' + (prev ? ' (was ' + prev + ')' : '') : 'Best: ' + prev;
 }
 function hsBestKey() { return 'catchase.hsbest.' + hsMap + '.' + catDef; }
 function getHsBest() {
@@ -2305,19 +2548,22 @@ function recordHsBest() {
   const used = HS_TIME - timeLeft;
   if (found >= HS_MICE && (!prev || used < prev)) {
     try { localStorage.setItem(hsBestKey(), used.toFixed(1)); } catch (e) {}
-    el.textContent = 'New record! ' + used.toFixed(1) + 's';
+    el.textContent = '★ New record! ' + used.toFixed(1) + 's';
+    el.classList.add('new'); stats.newBest = true;
     confetti();
-  } else el.textContent = prev ? 'Fastest: ' + prev.toFixed(1) + 's' : 'Fastest: none yet';
+  } else { el.classList.remove('new'); el.textContent = prev ? 'Fastest: ' + prev.toFixed(1) + 's' : 'Fastest: none yet'; }
 }
 function updateMenuBest() {
+  document.getElementById('menuSummary').textContent = gameMode === 'hide'
+    ? 'Hide & Seek · ' + CATS[catDef].name + ' · ' + HS_MAPS[hsMap].name
+    : 'Classic · ' + CATS[catDef].name + ' · ' + LEVELS[levelKey].name + ' · ' + VIEWS[chosenView].name;
   if (gameMode === 'hide') {
     const b = getHsBest();
-    document.getElementById('menuBest').textContent = 'Fastest ' + CATS[catDef].name + ' in the ' +
-      HS_MAPS[hsMap].name + ': ' + (b ? b.toFixed(1) + 's' : 'none yet');
+    document.getElementById('menuBest').textContent = 'Fastest time: ' + (b ? b.toFixed(1) + 's' : 'none yet');
     return;
   }
   document.getElementById('menuBest').textContent =
-    'Best for ' + CATS[catDef].name + ' on ' + LEVELS[levelKey].name + ': ' + getBest();
+    'Best score: ' + getBest();
 }
 updateMenuBest();
 
@@ -2519,6 +2765,7 @@ function tryPounce() {
   const h = viewMode === 'first' ? catHeading : cat.root.rotation.y;
   pounceDirX = Math.sin(h); pounceDirZ = Math.cos(h);
   pounceTimer = POUNCE_TIME; pounceCooldown = POUNCE_COOLDOWN;
+  stats.pounces++;
   sfx.pounce();
   if (catState.onGround) { catState.vy = POUNCE_HOP; catState.onGround = false; }
   setPounceHud();
@@ -3470,6 +3717,7 @@ function updateHsMice(dt) {
     if (d < catchRange() && Math.abs(catState.y - m.y) < 1.2) {
       m.state = 'caught'; m.frozenT = 0; m.mesh.visible = false;
       found++;
+      recordCatch(m.y > 2 ? 'upstairs' : 'normal', 1, 1, 0);
       updateHud();
       onCatchSound();
       catchBurst(p.x, p.y + 0.4, p.z, 'normal');
@@ -3505,6 +3753,12 @@ function setupMenuScene() {
 previews.classic = previews.beach;
 previews.hide = previews.house;
 buildChoices(['modeChoices', 'overModeChoices'], 'pick-mode', MODES, k => setMode(k), gameMode);
+document.querySelectorAll('.choice.pick-mode').forEach(b => {
+  const d = document.createElement('div');
+  d.className = 'mode-desc';
+  d.textContent = b.dataset.key === 'hide' ? 'Find ' + HS_MICE + ' hidden mice in a two-floor house' : 'Score as many points as you can in ' + ROUND_TIME + ' s';
+  b.appendChild(d);
+});
 buildChoices(['hsMapChoices', 'overHsMapChoices'], 'pick-hsmap', HS_MAPS,
   k => { hsMap = k; if (state === 'menu') setupMenuScene(); updateMenuBest(); }, hsMap);
 
@@ -3581,6 +3835,7 @@ function useAbility() {
   if (state !== 'playing' || abilityCd > 0) return;
   const a = ABILITIES[catDef], c = cat.root.position;
   abilityT = a.time; abilityCd = a.cooldown;
+  stats.abilities++;
   sfx.ability(catDef);
   if (catDef === 'siamese') {
     // freeze every mouse in range (same floor in Hide & Seek)
@@ -3662,6 +3917,7 @@ document.querySelectorAll('.choice.pick-cat').forEach(b => {
 function catJump() {
   if (state === 'playing' && catState.onGround) {
     catState.vy = JUMP_SPEED; catState.onGround = false;
+    stats.jumps++;
     sfx.jump();
   }
 }
@@ -3855,7 +4111,7 @@ function frame(now) {
     updateCat(dt);
     if (gameMode === 'hide') updateHsMice(dt); else updateMice(dt, true);
     if (state === 'playing') {          // (finding the last mouse already ended the round)
-      timeLeft -= dt;
+      timeLeft -= dt; stats.time += dt;
       if (timeLeft <= 0) { timeLeft = 0; updateHud(); endGame(false); }
       else updateHud();
     }

@@ -31,6 +31,7 @@ You can also download `index.html` and double-click it. You need an internet con
 - Obstacles are low enough to jump onto. Hop over them to cut across while the mice have to run around.
 - Chased mice sometimes hide behind an obstacle. Go around it or jump on top to flush them out.
 - Your best score for each cat and level is saved in your browser.
+- After each round, the results screen shows your score and a few quick stats. Press **Game breakdown** for the full picture: points from mice vs. combo bonus, golden and cheese mice, longest combo, abilities, pounces and jumps used, and a timeline of when each catch happened, plus one tip for next time.
 - In the cat's eyes view, a small map in the corner shows where the mice are.
 
 ## Hide & Seek mode
@@ -45,7 +46,7 @@ Pick **Hide & Seek** under Mode on the main menu. It is played through the cat's
 
 ## Cats, levels and views
 
-Pick your cat, level and view from the main menu. You can also change them on the end-of-round screen before playing again:
+Pick your mode, cat, level and view from the numbered steps on the main menu, then press Start in the bar at the bottom (it also shows your current setup and best score). The controls are under **How to play** on the menu. You can also change everything on the end-of-round screen under **Change mode, cat or level** before playing again:
 
 - **Cats:** Ginger, Shadow, Siamese, Smokey
 - **Levels:** Beach, Garden, City Streets, Kitchen, Night Park
