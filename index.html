@@ -234,6 +234,16 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
+// ================= colour pipeline =================
+// The renderer works in linear light with filmic tone mapping (see below).
+// Every colour in this file is written as a normal screen (sRGB) hex value, so
+// convert hex colours to linear when they are set, and back when they are read.
+(function () {
+  const C = THREE.Color.prototype, setHex = C.setHex, getHex = C.getHex;
+  C.setHex = function (hex) { setHex.call(this, hex); return this.convertSRGBToLinear(); };
+  C.getHex = function () { return getHex.call(this.clone().convertLinearToSRGB()); };
+})();
+
 // ================= settings =================
 const ROUND_TIME = 60;
 const ARENA = 14;              // half-size of the play field
@@ -271,6 +281,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;      // softer shadow edges
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;    // filmic contrast, no blown-out whites
+renderer.toneMappingExposure = 0.95;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -295,15 +308,50 @@ function fitCamera() {
 window.addEventListener('resize', fitCamera);
 fitCamera();
 
-const hemi = new THREE.HemisphereLight(0xffffff, 0x445533, 0.7);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445533, 0.3);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+const sun = new THREE.DirectionalLight(0xfff1dc, 1.35);
 sun.position.set(10, 25, 10);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22 });
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;   // no shadow speckles on flat surfaces
 scene.add(sun);
+
+// ---- sky: a gradient dome (horizon colour comes from each level's sky colour) ----
+const skyUniforms = { top: { value: new THREE.Color(0x3d86d6) }, horizon: { value: new THREE.Color(0xbfe4f7) },
+                      bottom: { value: new THREE.Color(0xdfeef5) } };
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), new THREE.ShaderMaterial({
+  uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; varying vec3 vP;' +
+    'void main(){ float h = vP.y; vec3 c = h > 0.0 ? mix(horizon, top, pow(smoothstep(0.0, 0.75, h), 0.8)) : mix(horizon, bottom, smoothstep(0.0, -0.2, h));' +
+    ' gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}',
+}));
+skyDome.renderOrder = -1;
+scene.add(skyDome);
+// soft sky lighting + reflections: bake the sky gradient into an environment map
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+envScene.add(new THREE.Mesh(skyDome.geometry, skyDome.material));
+const groundBounce = new THREE.Mesh(new THREE.CircleGeometry(300, 24), new THREE.MeshBasicMaterial({ color: 0x8a8070, side: THREE.DoubleSide }));
+groundBounce.rotation.x = -Math.PI / 2; groundBounce.position.y = -20;
+envScene.add(groundBounce);
+let envRT = null;
+// derive the sky gradient from the flat background colour a level sets
+function updateSkyFromBackground() {
+  const bg = scene.background && scene.background.isColor ? scene.background : new THREE.Color(0x9fd3f0);
+  const hsl = {}; bg.getHSL(hsl);
+  skyUniforms.horizon.value.copy(bg).lerp(new THREE.Color(0xffffff), hsl.l > 0.3 ? 0.18 : 0.004);
+  skyUniforms.top.value.copy(bg).offsetHSL(0.02, 0.25, hsl.l > 0.3 ? -0.25 : -0.08);
+  skyUniforms.bottom.value.copy(skyUniforms.horizon.value);
+  if (scene.fog) scene.fog.color.copy(skyUniforms.horizon.value);
+  // ground colour for the reflected light: a dim version of the level's hemisphere ground colour
+  groundBounce.material.color.copy(hemi.groundColor).multiplyScalar(0.6);
+  if (envRT) envRT.dispose();
+  envRT = pmrem.fromScene(envScene, 0.04);
+  scene.environment = envRT.texture;
+}
 
 // ================= helpers =================
 // MeshStandardMaterial reacts to light more realistically than Lambert (soft highlights)
@@ -834,6 +882,7 @@ function makeCanvasTexture(w, h, draw) {
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
   t.anisotropy = 4;
+  t.encoding = THREE.sRGBEncoding;
   return t;
 }
 
@@ -1551,6 +1600,7 @@ function loadLevel(key) {
     // free the old map's GPU memory (shared textures are simply re-uploaded if used again)
     levelGroup.traverse(o => {
       if (o.geometry) o.geometry.dispose();
+      if (o.isInstancedMesh) o.dispose();
       for (const m of [].concat(o.material || [])) for (const k of ['map', 'bumpMap']) if (m[k]) m[k].dispose();
     });
   }
@@ -1561,13 +1611,16 @@ function loadLevel(key) {
   const tint = LEVEL_SUN[key];
   if (tint) { sun.color.setHex(tint[0]); sun.intensity = tint[1]; }
   LEVEL_BUILDERS[key]();
+  contactShadows();
+  if (LEVEL_EXTRAS[key]) LEVEL_EXTRAS[key]();
+  updateSkyFromBackground();
 }
 // sunlight color and strength for each level (Night Park and Kitchen set their own lights)
 const LEVEL_SUN = {
-  beach:  [0xffe2b8, 0.85],   // warm afternoon sun
-  garden: [0xfff4dc, 0.9],
-  city:   [0xe4ecff, 0.85],   // cool, slightly overcast
-  house:  [0xfff0d8, 0.85],
+  beach:  [0xffe8c8, 1.35],   // warm afternoon sun
+  garden: [0xfff4dc, 1.35],
+  city:   [0xeef2ff, 1.3],   // cool, slightly overcast
+  house:  [0xfff0d8, 1.35],
 };
 
 // ================= hide & seek maps =================
@@ -1878,6 +1931,255 @@ LEVEL_BUILDERS.house = function buildHouse() {
   }
 };
 
+// ================= scenery extras =================
+// Decoration added after a level is built. Nothing here is an obstacle. Static parts are
+// merged by material and scattered bits are instanced, so each level gains few draw calls.
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const exDummy = new THREE.Object3D();
+function exSpot(r = 0.3) {               // a random spot in the arena, clear of obstacles
+  let x = 0, z = 0;
+  for (let i = 0; i < 40; i++) {
+    x = rand(-ARENA + 0.6, ARENA - 0.6); z = rand(-ARENA + 0.6, ARENA - 0.6);
+    if (!obstacles.some(o => overlaps(o, x, z, r))) break;
+  }
+  return [x, z];
+}
+// many copies of one small shape in a single draw call; place() poses it and returns its color
+function scatter(geo, material, n, place) {
+  const im = new THREE.InstancedMesh(geo, material, n), col = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    exDummy.position.set(0, 0, 0); exDummy.rotation.set(0, 0, 0); exDummy.scale.set(1, 1, 1);
+    const c = place(exDummy, i);
+    exDummy.updateMatrix(); im.setMatrixAt(i, exDummy.matrix);
+    if (c !== undefined) im.setColorAt(i, col.setHex(c));
+  }
+  im.frustumCulled = false; im.receiveShadow = true;
+  levelGroup.add(im);
+  return im;
+}
+// build static props into one group, then weld them: add(geometry, color, x, y, z, roughness)
+function props(fn, shadow = true) {
+  const g = new THREE.Group();
+  fn((geo, color, x, y, z, rough = 0.85) => {
+    const m = new THREE.Mesh(geo, pmat(color, rough));
+    m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true;
+    g.add(m); return m;
+  }, g);
+  levelGroup.add(mergeByMaterial(g));
+}
+const cylGeo = (rt, rb, h, seg = 14) => new THREE.CylinderGeometry(rt, rb, h, seg);
+
+// grass tufts: thin blades fanning out (normals point up so they shade like the lawn)
+const tuftGeo = (() => {
+  const pos = [], nor = [];
+  for (let k = 0; k < 9; k++) {
+    const a = k / 9 * Math.PI * 2 + k * 0.7, lean = 0.12 + (k % 3) * 0.06, h = 0.75 + (k % 2) * 0.35;
+    const c = Math.cos(a), s = Math.sin(a), w = 0.085;
+    pos.push(-s * w, 0, c * w, s * w, 0, -c * w, c * lean, h, s * lean);
+    nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+})();
+function grass(n, spot, colors, size) {
+  scatter(tuftGeo, new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), n, d => {
+    const [x, z] = spot();
+    d.position.set(x, 0, z); d.rotation.y = rand(0, 6.3); d.scale.setScalar(rand(size[0], size[1]));
+    return pick(colors);
+  });
+}
+function clouds(n, color, yMin, yMax, opacity = 1) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 1, emissive: color, emissiveIntensity: 0.25,
+                                             transparent: opacity < 1, opacity, fog: false });
+  for (let i = 0; i < n; i++) {
+    const g = new THREE.Group();
+    for (let k = 0; k < 5; k++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(rand(2.5, 4.2), 14, 10), m);
+      p.position.set((k - 2) * 2.6 + rand(-0.6, 0.6), rand(-0.4, 0.8) - Math.abs(k - 2) * 0.6, rand(-1, 1));
+      p.scale.y = 0.6; g.add(p);
+    }
+    mergeByMaterial(g);
+    const ox = rand(-120, 120), y = rand(yMin, yMax), z = rand(-130, -60), sp = rand(0.6, 1.4);
+    g.scale.setScalar(rand(0.8, 1.4));
+    levelGroup.add(g);
+    animated.push(t => g.position.set(((ox + t * sp + 160) % 320) - 160, y, z));
+  }
+}
+function birds(n, color, cx, cz, r, y) {
+  for (let i = 0; i < n; i++) {
+    const b = new THREE.Group(), m = pmat(color, 0.9);
+    const wings = [-1, 1].map(s => {
+      const g = new THREE.BoxGeometry(0.9, 0.05, 0.3); g.translate(0.45 * s, 0, 0);   // hinge at the body
+      const w = new THREE.Mesh(g, m); b.add(w); return w;
+    });
+    b.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.7), m));
+    levelGroup.add(b);
+    const ph = rand(0, 6.3), sp = rand(0.15, 0.3), rr = r * rand(0.6, 1.2);
+    animated.push(t => {
+      const a = t * sp + ph, f = Math.sin(t * 7 + ph) * 0.5;
+      b.position.set(cx + Math.cos(a) * rr, y + Math.sin(t * 0.7 + ph) * 1.2, cz + Math.sin(a) * rr);
+      b.rotation.y = -a; wings[0].rotation.z = -f; wings[1].rotation.z = f;
+    });
+  }
+}
+// soft round speck, for drifting pollen and dust
+const speckTex = makeCanvasTexture(32, 32, g => {
+  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+});
+function motes(n, color, size, opacity, bx, bz, y0, y1, speed) {
+  const pos = new Float32Array(n * 3), base = [];
+  for (let i = 0; i < n; i++) base.push([rand(-bx, bx), rand(y0, y1), rand(-bz, bz), rand(0, 6.3), rand(0.5, 1.5)]);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color, size, map: speckTex, transparent: true, opacity,
+    depthWrite: false, blending: THREE.AdditiveBlending }));
+  pts.frustumCulled = false; levelGroup.add(pts);
+  animated.push(t => {
+    base.forEach((b, i) => {
+      const k = t * speed * b[4];
+      pos[i * 3] = b[0] + Math.sin(k + b[3]) * 0.8;
+      pos[i * 3 + 1] = b[1] + Math.sin(k * 1.3 + b[3] * 2) * 0.3;
+      pos[i * 3 + 2] = b[2] + Math.cos(k * 0.8 + b[3]) * 0.8;
+    });
+    geo.attributes.position.needsUpdate = true;
+  });
+}
+// soft dark patch under every prop that stands on a floor, so nothing seems to float
+const contactTex = makeCanvasTexture(64, 64, g => {
+  const im = g.createImageData(64, 64), edge = v => { const k = clamp((31.5 - Math.abs(v - 31.5)) / 18, 0, 1); return k * k * (3 - 2 * k); };
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) im.data[(y * 64 + x) * 4 + 3] = 255 * edge(x) * edge(y);
+  g.putImageData(im, 0, 0);
+});
+function contactShadows() {
+  const list = obstacles.filter(o => !o.y0 || Math.abs(o.y0 - HOUSE_FLOOR) < 0.05);
+  const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+  const im = scatter(geo, new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, opacity: 0.4, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), list.length, (d, i) => {
+    const o = list[i];
+    d.position.set(o.x, (o.y0 || 0) + 0.02, o.z); d.scale.set(o.w + 1.1, 1, o.d + 1.1);
+  });
+  im.receiveShadow = false;
+}
+
+const LEVEL_EXTRAS = {
+  beach() {
+    scatter(new THREE.DodecahedronGeometry(0.8, 1), mat(0xffffff, 0.85), 16, d => {     // rocks at the waterline
+      d.position.set(pick([-1, 1]) * rand(14, 42), 0.1, rand(-24, -19));
+      d.scale.set(rand(0.5, 1.4), rand(0.35, 0.8), rand(0.5, 1.2)); d.rotation.y = rand(0, 6);
+      return pick([0x8a8680, 0x6f6c68, 0x9a948a]);
+    });
+    for (const [x, z] of [[-12, -42], [6, -48], [22, -40]]) {                          // buoys
+      const b = sphere(0.7, 0xe8402a, x, 0.5, z), ph = rand(0, 6); levelGroup.add(b);
+      animated.push(t => { b.position.y = 0.5 + Math.sin(t * 1.4 + ph) * 0.2; });
+    }
+    props(add => {
+      for (let i = 0; i < 12; i++) add(boxGeometry(3, 0.2, 1.6), 0x9a7a52, -32, 1.2, -20 - i * 1.7);   // pier
+      for (let i = 0; i < 6; i++) for (const s of [-1, 1]) add(cylGeo(0.15, 0.15, 2.6, 8), 0x6a5038, -32 + s * 1.3, 0.5, -20 - i * 3.6);
+      for (const lx of [-1, 1]) for (const lz of [-1, 1]) add(cylGeo(0.1, 0.12, 3.6, 8), 0xf4f0e6, 24 + lx, 1.8, -19 + lz);   // lifeguard tower
+      add(boxGeometry(2.8, 0.2, 2.8), 0xf4f0e6, 24, 3.6, -19);
+      add(boxGeometry(2.2, 1.6, 2.2), 0xe8402a, 24, 4.5, -19);
+      add(boxGeometry(1.2, 0.8, 0.1), 0x9fd0f0, 24, 4.6, -17.88, 0.15);
+      add(boxGeometry(2.7, 0.2, 2.7), 0xffffff, 24, 5.4, -19);
+      add(cylGeo(0.04, 0.04, 2, 6), 0xdddddd, 25, 6.4, -20);
+    });
+    const flag = box(0.9, 0.5, 0.04, 0xffd23f, 0, 0, 0, 0); flag.geometry.translate(0.45, 0, 0);
+    flag.position.set(25, 7.1, -20); levelGroup.add(flag);
+    animated.push(t => { flag.rotation.y = Math.sin(t * 3) * 0.3; });
+    grass(240, () => Math.random() < 0.75 ? [pick([-1, 1]) * rand(15.6, 25), rand(-14, 22)] : [rand(-15, 15), rand(16, 24)],
+          [0x9ab05a, 0x7a9a4a, 0xb8b870], [0.4, 0.75]);                                  // dune grass
+    clouds(7, 0xffffff, 28, 42);
+    motes(60, 0xfff0c8, 0.1, 0.4, 16, 16, 0.2, 2.5, 0.6);
+  },
+  garden() {
+    grass(420, () => exSpot(0.3), [0x5aa83f, 0x4a9a38, 0x6ab84a], [0.18, 0.32]);
+    grass(220, () => Math.random() < 0.7 ? [pick([-1, 1]) * rand(18.5, 30), rand(-25, 25)] : [rand(-15, 15), rand(24, 30)],
+          [0x4a9a38, 0x5aa83f, 0x3f8a30], [0.3, 0.5]);
+    const stones = [];                                                                  // stepping stones
+    for (let i = 0; i < 13; i++) { const z = 13 - i * 2.1, x = Math.sin(i * 0.7) * 2.4 + 1.5; if (!obstacles.some(o => overlaps(o, x, z, 0.65))) stones.push([x, z]); }
+    scatter(cylGeo(0.55, 0.6, 0.06), mat(0xffffff, 0.95), stones.length, (d, i) => {
+      d.position.set(stones[i][0], 0.03, stones[i][1]); d.scale.z = rand(0.75, 0.95); d.rotation.y = rand(0, 3);
+      return pick([0xb8b4aa, 0xa8a49a, 0xc4c0b6]);
+    });
+    scatter(new THREE.SphereGeometry(0.32, 12, 9), leafMat(0xffffff), 18, (d, i) => {     // cabbages
+      d.position.set(-9 + (i % 9) * 1.3, 0.4, i < 9 ? 17 : 20.2); return pick([0x8ac85a, 0x5aa83f]);
+    });
+    props((add, g) => {
+      for (let r = 0; r < 4; r++) add(boxGeometry(12, 0.25, 1), 0x5a3a22, -4, 0.12, 17 + r * 1.6, 1);      // vegetable patch
+      for (const r of [1, 3]) for (let k = 0; k < 9; k++) add(new THREE.ConeGeometry(0.16, 0.5, 8), 0x4a9a38, -9 + k * 1.3, 0.48, 17 + r * 1.6);
+      add(boxGeometry(5, 3.2, 4), 0x8a6a4a, 26, 1.6, -25);                                 // shed
+      const roof = add(new THREE.ConeGeometry(4.2, 1.6, 4), 0x4a5a6a, 26, 4, -25); roof.rotation.y = Math.PI / 4;
+      add(boxGeometry(1.2, 2.2, 0.1), 0x5a3a22, 26.8, 1.1, -22.97); add(boxGeometry(1, 0.8, 0.1), 0x9fd0f0, 24.7, 2, -22.97, 0.15);
+      add(cylGeo(0.25, 0.35, 1), 0xc8c0b0, 17.5, 0.5, 19); add(cylGeo(0.8, 0.5, 0.25, 20), 0xc8c0b0, 17.5, 1.1, 19);   // bird bath
+      add(cylGeo(0.65, 0.65, 0.02, 20), 0x6ab0e0, 17.5, 1.23, 19, 0.08);
+      add(cylGeo(0.3, 0.38, 0.7, 16), 0x3a6ad8, -17, 0.35, -17); add(new THREE.SphereGeometry(0.22, 16, 12), 0xf2c8a0, -17, 0.88, -17);   // gnome
+      add(new THREE.SphereGeometry(0.21, 16, 12), 0xffffff, -16.95, 0.72, -16.9); add(new THREE.ConeGeometry(0.26, 0.6, 16), 0xd83a3a, -17, 1.28, -17);
+    });
+    clouds(7, 0xffffff, 28, 42); birds(3, 0x3a3a44, 0, -20, 16, 14);
+    motes(60, 0xfff6a0, 0.13, 0.6, 16, 16, 0.4, 4, 0.25);
+  },
+  city() {
+    const puddle = new THREE.CircleGeometry(1, 24); puddle.rotateX(-Math.PI / 2);
+    scatter(puddle, new THREE.MeshStandardMaterial({ color: 0x5a6a80, roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.45,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 6, d => {
+      const [x, z] = exSpot(1.4); d.position.set(x, 0.012, z); d.rotation.y = rand(0, 6); d.scale.set(rand(0.8, 1.6), 1, rand(0.5, 1));
+    });
+    scatter(new THREE.PlaneGeometry(0.22, 0.3), Object.assign(mat(0xffffff, 0.9), { side: THREE.DoubleSide }), 22, d => {   // litter
+      const [x, z] = exSpot(0.2); d.position.set(x, 0.03, z); d.rotation.set(-Math.PI / 2 + rand(-0.1, 0.1), 0, rand(0, 6));
+      return pick([0xf4f4f0, 0xe8e0c8, 0xd84a3a, 0x3a8ad8]);
+    });
+    props(add => {                                                                      // bus stop
+      add(boxGeometry(4, 0.12, 1.6), 0x3a4048, 3, 2.7, -18.6);
+      for (const s of [-1, 1]) add(boxGeometry(0.1, 2.5, 0.1), 0x3a4048, 3 + s * 1.95, 1.4, -19.3);
+      add(boxGeometry(3, 0.12, 0.5), 0x8a6a4a, 3, 0.65, -19); for (const s of [-1, 1]) add(boxGeometry(0.1, 0.5, 0.4), 0x3a4048, 3 + s * 1.3, 0.4, -19);
+      add(boxGeometry(0.9, 1.4, 0.06), 0xffd23f, 4.4, 1.6, -19.25);
+    });
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 2.2), new THREE.MeshStandardMaterial({ color: 0x9fd0f0, roughness: 0.05, transparent: true, opacity: 0.4 }));
+    pane.position.set(3, 1.5, -19.33); levelGroup.add(pane);
+    for (let i = 0; i < 6; i++) {                                                       // pecking pigeons
+      const p = new THREE.Group(), head = blob(0.09, 0x5a6a7a, 0, 0.3, 0.17);
+      p.add(blob(0.16, 0x8a8a96, 0, 0.18, 0, 1, 0.9, 1.4), head);
+      p.position.set(rand(-12, 12), 0.15, rand(-17.5, -16)); p.rotation.y = rand(0, 6.3); levelGroup.add(p);
+      const ph = rand(0, 6);
+      animated.push(t => { head.position.y = 0.3 - Math.max(0, Math.sin(t * 3 + ph)) * 0.12; });
+    }
+    clouds(6, 0xf4f6fa, 34, 48); birds(4, 0x6a6a78, 0, -20, 18, 20);
+    motes(40, 0xd8d8d0, 0.08, 0.3, 16, 16, 0.3, 4, 0.4);
+  },
+  kitchen() {
+    props(add => {                                                                      // the cat's food and water
+      for (const [x, c, fill, r] of [[-3, 0xd84a6a, 0x8a5a34, 0.95], [-1.2, 0x5a8ad8, 0x8ac8f0, 0.08]]) {
+        add(cylGeo(0.6, 0.7, 0.3, 24), c, x, 0.15, 16.2, 0.4); add(cylGeo(0.5, 0.5, 0.02, 24), fill, x, 0.31, 16.2, r);
+      }
+    });
+    motes(60, 0xfff2d0, 0.08, 0.5, 8, 8, 1, 7, 0.12);
+  },
+  nightPark() {
+    grass(380, () => exSpot(0.3), [0x2a5a28, 0x23502a, 0x336632], [0.18, 0.32]);
+    const winTex = makeCanvasTexture(64, 128, (g, w, h) => {                              // far-off skyline
+      g.fillStyle = '#0c1020'; g.fillRect(0, 0, w, h);
+      for (let y = 4; y < h; y += 10) for (let x = 4; x < w; x += 10)
+        if (Math.random() < 0.35) { g.fillStyle = pick(['#ffd88a', '#ffe8b0', '#a8c8ff']); g.fillRect(x, y, 5, 6); }
+    });
+    scatter(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ map: winTex, fog: false }), 16, (d, i) => {
+      const h = rand(10, 30);
+      d.position.set(-96 + i * 12.8, h / 2 - 1, -100 - rand(0, 12)); d.scale.set(rand(7, 12), h, 6);
+      return pick([0xffffff, 0xd8d8e8, 0xb8c0e0]);
+    });
+    const shoot = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.15, 8, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, fog: false }));
+    shoot.rotation.z = Math.atan2(70, 22); levelGroup.add(shoot);                          // a shooting star now and then
+    animated.push(t => { const k = (t % 9) / 1.2; shoot.visible = k < 1; shoot.position.set(-50 + k * 70, 62 - k * 22, -125); shoot.material.opacity = 1 - k; });
+    clouds(3, 0x2a3458, 42, 55, 0.5);
+  },
+  house() {
+    clouds(5, 0xffffff, 28, 42);
+    motes(40, 0xfff2d0, 0.06, 0.45, 11, 9, 0.4, 3, 0.1);
+    motes(40, 0xfff2d0, 0.06, 0.45, 11, 9, HOUSE_FLOOR + 0.4, HOUSE_FLOOR + 3, 0.1);
+  },
+};
+
 // ================= collision helpers =================
 // does a circle at (x,z) with radius r overlap obstacle o (top-down)?
 function overlaps(o, x, z, r) {
@@ -1975,6 +2277,7 @@ const breakdownEl = document.getElementById('breakdown');
 // ---- preview pictures for the menu: render each choice once into an image ----
 function snapshot(sceneToRender, cam, w = 312, h = 208) {
   const rt = new THREE.WebGLRenderTarget(w, h);
+  rt.texture.encoding = THREE.sRGBEncoding;       // so the picture matches what's on screen
   renderer.setRenderTarget(rt);
   renderer.render(sceneToRender, cam);
   const buf = new Uint8Array(w * h * 4);
@@ -2009,8 +2312,8 @@ const previews = {};
   mice.forEach(m => m.mesh.visible = true);
   // cats: a close-up portrait of each cat
   const catScene = new THREE.Scene();
-  catScene.background = new THREE.Color(0x3a4560);
-  catScene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.75));
+  catScene.background = new THREE.Color(0x56658a).convertLinearToSRGB();   // clear colors skip the color pipeline
+  catScene.add(new THREE.HemisphereLight(0xffffff, 0x556677, 0.9));
   const light = new THREE.DirectionalLight(0xffffff, 0.75);
   light.position.set(3, 6, 5); catScene.add(light);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(2.2, 32), mat(0x55607a));
@@ -2583,7 +2886,7 @@ function setMouseKind(m) {
   m.kind = kind; m.points = k.points; m.bonusTime = k.bonusTime; m.fleeMul = k.fleeMul;
   const body = m.mesh.children[0];
   body.material.color.setHex(k.color);
-  body.material.emissive.setHex(kind === 'golden' ? 0x5a3a00 : 0x000000);
+  body.material.emissive.setHex(kind === 'golden' ? 0x3a2400 : 0x000000);
   if (!m.cheeseMesh) {
     // a cheese wedge with real holes punched through it and soft bevelled edges
     const wedge = new THREE.Group();
