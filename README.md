@@ -36,9 +36,10 @@ You can also download `index.html` and double-click it. You need an internet con
 
 ## Hide & Seek mode
 
-Pick **Hide & Seek** under Mode on the main menu. It is played through the cat's eyes only, on its own map:
+Pick **Hide & Seek** under Mode on the main menu. It is played through the cat's eyes only, on one of two maps (pick one under Choose a map):
 
 - **House:** two floors connected by a staircase. Downstairs has a living room, kitchen, dining room and front hall. Upstairs has two bedrooms, a bathroom and a landing.
+- **Office:** two floors of the Whisker Works office. Downstairs has the lobby and reception, open-plan desks, a glass meeting room, a copy room and a break room. Upstairs has a big office, a small office, a server and storage room, a games lounge and a block of cubicles. Check under desks, tables and the ping-pong table.
 - 6 mice hide under and behind the furniture, 3 on each floor.
 - Get close to a mouse and it runs. If you lose it, it hides again nearby.
 - Find all 6 before the 2-minute timer runs out. Your fastest time for each cat is saved.
