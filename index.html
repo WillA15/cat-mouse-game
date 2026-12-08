@@ -3792,7 +3792,8 @@ function unlockCatchAudio() {
       audioMaster.ratio.value = 4; audioMaster.attack.value = 0.003; audioMaster.release.value = 0.2;
       audioMaster.connect(catchAudio.destination);
     }
-    if (catchAudio.state === 'suspended') catchAudio.resume();
+    // Safari can also report 'interrupted'; anything but running/closed gets a resume
+    if (catchAudio.state !== 'running' && catchAudio.state !== 'closed') catchAudio.resume();
   } catch (e) { /* audio unavailable: stay silent */ }
 }
 window.addEventListener('keydown', unlockCatchAudio, true);
@@ -5279,7 +5280,7 @@ function noise(len, vol, freq, when = 0, bus = sfxBus) {
   s.onended = () => g.disconnect();
 }
 const sfx = {
-  play(fn) { if (sfxOn && audioReady()) fn(); },
+  play(fn) { if (sfxOn && audioReady()) { soundDebug.sfx++; fn(); } },
   jump()   { this.play(() => tone('square', 300, 620, 0.12, 0.12)); },
   pounce() { this.play(() => { noise(0.18, 0.5, 1800); tone('sawtooth', 500, 180, 0.16, 0.08); }); },
   count(n) { this.play(() => tone('sine', n ? 660 : 990, n ? 660 : 990, n ? 0.15 : 0.35, 0.3)); },
@@ -5318,6 +5319,31 @@ const MUSIC = {
   office:    { bpm: 108, root: 58, chords: [[0, 4, 7], [-3, 0, 4], [2, 5, 9], [-5, -1, 2]], lead: 'sine' },
 };
 const MUSIC_VOLUME = 0.6;
+// add #sounddebug to the page address to show an audio readout in the corner
+const soundDebug = { on: /sounddebug/.test(location.hash + location.search), late: 0, sfx: 0, el: null, an: null, buf: null, frames: 0, t0: 0, peak: 0 };
+function updateSoundDebug() {
+  if (!soundDebug.on) return;
+  const now = performance.now();
+  if (!soundDebug.el) {
+    soundDebug.el = document.createElement('pre');
+    soundDebug.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:8px 10px;background:rgba(0,0,0,.75);color:#9fe0ff;font:12px/1.4 Menlo,monospace;pointer-events:none';
+    document.body.appendChild(soundDebug.el); soundDebug.t0 = now;
+  }
+  if (catchAudio && audioMaster && !soundDebug.an) {
+    soundDebug.an = catchAudio.createAnalyser(); soundDebug.an.fftSize = 1024;
+    soundDebug.buf = new Float32Array(1024); audioMaster.connect(soundDebug.an);
+  }
+  if (soundDebug.an) { soundDebug.an.getFloatTimeDomainData(soundDebug.buf); for (const v of soundDebug.buf) soundDebug.peak = Math.max(soundDebug.peak, Math.abs(v)); }
+  soundDebug.frames++;
+  if (now - soundDebug.t0 >= 1000) {
+    const fps = soundDebug.frames * 1000 / (now - soundDebug.t0);
+    soundDebug.el.textContent = 'audio: ' + (catchAudio ? catchAudio.state : 'not started') +
+      '\nfps: ' + fps.toFixed(0) + '\nmusic on: ' + musicOn + '  sfx on: ' + sfxOn +
+      '\nlate notes skipped: ' + soundDebug.late + '\nsfx played: ' + soundDebug.sfx +
+      '\nloudest (last 1s): ' + soundDebug.peak.toFixed(3);
+    soundDebug.frames = 0; soundDebug.t0 = now; soundDebug.peak = 0;
+  }
+}
 const music = { step: 0, next: 0, playing: false };
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
 function musicWanted() { return musicOn && (state === 'playing' || state === 'countdown'); }
@@ -5331,9 +5357,16 @@ function updateMusic() {
     if (want) { music.next = ac.currentTime + 0.05; music.step = 0; }
   }
   if (!music.playing) return;
+  // a slow frame (common in Safari) can leave the next note in the past, where it would
+  // play silently; skip ahead instead so notes always start in the future
+  if (music.next < ac.currentTime + 0.02) {
+    const sixteenthNow = 60 / (MUSIC[currentLevel] || MUSIC.beach).bpm / 4;
+    const behind = Math.ceil((ac.currentTime + 0.02 - music.next) / sixteenthNow);
+    music.next += behind * sixteenthNow; music.step += behind; soundDebug.late += behind;
+  }
   const song = MUSIC[currentLevel] || MUSIC.beach, sixteenth = 60 / song.bpm / 4;
   // schedule notes a little ahead so frame hiccups don't make the music stutter
-  while (music.next < ac.currentTime + 0.15) {
+  while (music.next < ac.currentTime + 0.3) {
     const s = music.step % 64, chord = song.chords[Math.floor(s / 16)], when = music.next - ac.currentTime;
     if (s % 8 === 0) tone('triangle', midi(song.root - 12 + chord[0]), midi(song.root - 12 + chord[0]), sixteenth * 6, 0.5, when, musicBus);
     if (s % 8 === 4) tone('triangle', midi(song.root - 12 + chord[2] - 12), midi(song.root - 12 + chord[2] - 12), sixteenth * 3, 0.35, when, musicBus);
@@ -5414,6 +5447,7 @@ function updateUpgrades(dt) {
   if (state === 'playing') { updateCombo(dt); updateAbility(dt); }
   updateTick();
   updateMusic();
+  updateSoundDebug();
 }
 
 // ================= loop =================
