@@ -3778,13 +3778,19 @@ function updatePaw(dt) {
 // ===== catch sound =====
 // Web Audio only, no files. The context is created/resumed on the first
 // keydown or click because browsers block audio before user interaction.
-let catchAudio = null;
+let catchAudio = null, audioMaster = null;
 function unlockCatchAudio() {
   try {
     if (!catchAudio) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       catchAudio = new AC();
+      // master chain: everything goes through one compressor so sounds can be
+      // loud without clipping when several overlap
+      audioMaster = catchAudio.createDynamicsCompressor();
+      audioMaster.threshold.value = -14; audioMaster.knee.value = 10;
+      audioMaster.ratio.value = 4; audioMaster.attack.value = 0.003; audioMaster.release.value = 0.2;
+      audioMaster.connect(catchAudio.destination);
     }
     if (catchAudio.state === 'suspended') catchAudio.resume();
   } catch (e) { /* audio unavailable: stay silent */ }
@@ -3798,8 +3804,8 @@ function onCatchSound() {
   if (!catchAudio || catchAudio.state !== 'running') return;
   const ac = catchAudio, t = ac.currentTime;
   const out = ac.createGain();
-  out.gain.value = 0.35; // moderate master volume
-  out.connect(ac.destination);
+  out.gain.value = 0.9;
+  out.connect(audioMaster);
 
   // squeak: quick upward-then-down pitch sweep
   const sq = ac.createOscillator(), sqG = ac.createGain();
@@ -5242,8 +5248,8 @@ function audioReady() {
   unlockCatchAudio();
   if (!catchAudio || catchAudio.state !== 'running') return null;
   if (!sfxBus) {
-    sfxBus = catchAudio.createGain(); sfxBus.gain.value = 0.35; sfxBus.connect(catchAudio.destination);
-    musicBus = catchAudio.createGain(); musicBus.gain.value = 0; musicBus.connect(catchAudio.destination);
+    sfxBus = catchAudio.createGain(); sfxBus.gain.value = 1.4; sfxBus.connect(audioMaster);
+    musicBus = catchAudio.createGain(); musicBus.gain.value = 0; musicBus.connect(audioMaster);
   }
   return catchAudio;
 }
@@ -5311,6 +5317,7 @@ const MUSIC = {
   house:     { bpm: 96,  root: 55, chords: [[0, 3, 7], [3, 7, 10], [5, 8, 12], [7, 10, 14]], lead: 'triangle' },
   office:    { bpm: 108, root: 58, chords: [[0, 4, 7], [-3, 0, 4], [2, 5, 9], [-5, -1, 2]], lead: 'sine' },
 };
+const MUSIC_VOLUME = 0.6;
 const music = { step: 0, next: 0, playing: false };
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
 function musicWanted() { return musicOn && (state === 'playing' || state === 'countdown'); }
@@ -5320,7 +5327,7 @@ function updateMusic() {
   if (want !== music.playing) {
     music.playing = want;
     musicBus.gain.cancelScheduledValues(ac.currentTime);
-    musicBus.gain.setTargetAtTime(want ? 0.16 : 0, ac.currentTime, 0.15);
+    musicBus.gain.setTargetAtTime(want ? MUSIC_VOLUME : 0, ac.currentTime, 0.15);
     if (want) { music.next = ac.currentTime + 0.05; music.step = 0; }
   }
   if (!music.playing) return;
